@@ -8,7 +8,8 @@ on:
 jobs:
   build-windows:
     name: Build Windows (NSIS installer)
-    runs-on: windows-latest
+    runs-on: windows-2022
+    timeout-minutes: 45
 
     steps:
       - name: Check out Git repository
@@ -35,6 +36,7 @@ jobs:
   build-macos:
     name: Build macOS (DMG + ZIP)
     runs-on: macos-latest
+    timeout-minutes: 45
 
     steps:
       - name: Check out Git repository
