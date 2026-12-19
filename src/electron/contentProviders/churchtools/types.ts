@@ -328,6 +328,17 @@ export interface ChurchToolsServiceLead {
 }
 
 /**
+ * ChurchTools OAuth Configuration
+ */
+export interface ChurchToolsOAuthConfig {
+    clientId: string
+    clientSecret: string
+    redirectUri: string
+    authorizationUrl?: string
+    tokenUrl?: string
+}
+
+/**
  * ChurchTools Configuration for FreeShow
  * ChurchTools Configuration for FreeShow
  */

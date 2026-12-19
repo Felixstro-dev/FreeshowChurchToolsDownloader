@@ -116,6 +116,7 @@ export class SongArrangementHandler {
         
         for (const file of arrangement.files) {
             try {
+                if (!file.fileUrl) continue
                 const blob = await this.downloadFile(file.fileUrl)
                 const buffer = Buffer.from(await blob.arrayBuffer())
                 const tempDir = await import('fs').then(fs => fs.promises.mkdtemp(require('os').tmpdir() + '/arrangement-'))
