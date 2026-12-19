@@ -6,6 +6,7 @@ electronLanguages:
 
 files:
     - build/electron/**
+    - build/shared/**
     - build/types/**
     - public/**
     - "!node_modules/@napi-rs"
