@@ -146,7 +146,10 @@ export class ContentProviderRegistry {
             return
         }
 
-        if (!getContentProviderAccess(providerId, scope)) {
+        // Providers may also start with inline credentials (e.g. ChurchTools PAT sent
+        // by the frontend), so don't bail out when no token was persisted yet
+        const hasInlineCredentials = !!(data?.config?.pat || data?.pat || data?.credentialsInMain)
+        if (!getContentProviderAccess(providerId, scope) && !hasInlineCredentials) {
             return
         }
 
@@ -184,6 +187,14 @@ export class ContentProviderRegistry {
     static async loadSinglePlan(serviceTypeId: string, planId: string): Promise<void> {
         this.ensureInitialized()
         return this.getProvider<PlanningCenterProvider>("planningcenter")?.loadSinglePlan?.(serviceTypeId, planId)
+    }
+
+    /**
+     * Check plans for remote changes
+     */
+    static async checkPcoPlans(plans: { serviceTypeId: string; planId: string }[]): Promise<{ planId: string; updatedAt: string; itemsCount: number; missing?: boolean }[]> {
+        this.ensureInitialized()
+        return this.getProvider<PlanningCenterProvider>("planningcenter")?.checkPlans?.(plans) ?? []
     }
 
     /**

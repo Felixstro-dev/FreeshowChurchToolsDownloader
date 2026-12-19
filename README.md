@@ -1,247 +1,79 @@
-# FreeShow ChurchTools Patcher
+<p align='center'>
+ <a href='https://freeshow.app/'>
+  <img src='https://github.com/ChurchApps/FreeShow/assets/17619496/02ac9807-1f47-47fc-b895-b35f857c2b57' width=150 />
+ </a>
+</p>
 
-**Universal patcher that adds ChurchTools integration to ANY FreeShow installation.**
+<h1 align='center'>
+  FreeShow
+</h1>
 
-No separate fork, no separate releases - just a patcher script that works on ANY FreeShow installation (Linux, macOS, Windows).
+<p align='center'>
+  FreeShow is a free software with a user-friendly interface that offers powerful features for creating and editing slideshows. 
+</p>
 
-## 🚀 Quick Start
+<p align='center'>
+  <a href="https://github.com/ChurchApps/freeshow/releases"><img alt="Download" src="https://img.shields.io/github/downloads/ChurchApps/FreeShow/total?style=for-the-badge" /></a>
+  &nbsp;
+  <a href="https://github.com/ChurchApps/freeshow/blob/main/LICENSE"><img alt="Licence" src="https://img.shields.io/badge/licence-GPL-blue.svg?style=for-the-badge" /></a>
+  &nbsp;
+  <a href="https://github.com/ChurchApps/FreeShow/"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/ChurchApps/FreeShow?style=for-the-badge" /></a>
+</p>
+<br />
 
-### One-Liner Install (Recommended)
+## Get Started Using FreeShow
 
-**Linux/macOS:**
-```bash
-curl -fsSL https://raw.githubusercontent.com/Felixstro-dev/FreeshowChurchToolsDownloader/main/quick-patch.sh | bash
-```
+[![](https://markdown-videos.vercel.app/youtube/9_1lUNcrU1w)](https://youtu.be/9_1lUNcrU1w)
 
-**Windows (PowerShell):**
-```powershell
-Set-ExecutionPolicy Bypass -Scope Process -Force
-iwr https://raw.githubusercontent.com/Felixstro-dev/FreeshowChurchToolsDownloader/main/quick-patch.ps1 -UseBasicParsing | iex
-```
+## Preview
 
-### With Options
-```bash
-# Linux/macOS
-./quick-patch.sh --path /opt/FreeShow --force
+<div style="display: flex;gap: 10px;">
+    <img style="width: 49%;" src="https://github.com/ChurchApps/FreeShow/assets/1447203/0e5e832d-9bb8-4c64-98cc-04f0ce3f966e">
+    <img style="width: 49%;" src="https://github.com/ChurchApps/FreeShow/assets/1447203/c1d71b2f-d873-4125-9f04-339e234e55f9">
+</div>
+<div style="display: flex;gap: 10px;margin-top: 10px;">
+    <img style="width: 49%;" src="https://github.com/ChurchApps/FreeShow/assets/1447203/39c344fd-5c22-4019-9cae-c6307364d580">
+    <img style="width: 49%;" src="https://github.com/ChurchApps/FreeShow/assets/1447203/b1275bfc-e966-4813-962e-a7350ba6a84a">
+</div>
 
-# Windows
-.\quick-patch.ps1 -FreeShowPath "C:\Program Files\FreeShow" -Force
-```
+## Short description
 
-### Full Installer (with fallback)
-```bash
-# Linux/macOS
-curl -fsSL https://raw.githubusercontent.com/Felixstro-dev/FreeshowChurchToolsDownloader/main/install-freeshow.sh | bash
+FreeShow is a free and open-source presentation program that makes it easy to show text on a big screen. It supports stage display, remote control, media, and many other advanced features. It is open-sourced meaning anyone can contribute.
 
-# Or download and run
-chmod +x install-freeshow.sh
-./install-freeshow.sh
-```
+FreeShow exists because the creator found that other similar programs were either expensive or complex to use. He wanted to create a program that is easy to use and affordable for everyone, from small churches to large venues. FreeShow is now used by people all over the world.
 
-### Cross-platform (Node.js)
-```bash
-npx freeshow-churchtools-patcher
-# Options:
-npx freeshow-churchtools-patcher --path /opt/FreeShow --force
-npx freeshow-churchtools-patcher --dry-run
-```
+## Support Us
 
-## 🔧 What It Does
+The only reason this program is free is because of the generous support from users. If you want to support us to keep this free, please head over to [ChurchApps](https://churchapps.org/partner) or [sponsor us on GitHub](https://github.com/sponsors/ChurchApps/). Thank you so much!
 
-This patcher modifies your **existing FreeShow installation** by:
-1. Backing up your `app.asar`
-2. Injecting the ChurchTools provider into FreeShow's content provider registry
-3. Adding the ChurchTools types and provider stub
-4. Rebuilding `app.asar`
+## Join the Community
 
-## 🎯 Features Added
+We have a great community for end-users on [Facebook](https://www.facebook.com/groups/freeshowapp). It's a good way to ask questions, get tips and follow new updates. Come join us!
 
-| Feature | Description |
-|---------|-------------|
-| **OAuth 2.0 + PKCE** | Secure authentication with ChurchTools |
-| **Event Import** | Select and import ChurchTools services with preview |
-| **Smart Song Matching** | CCLI (100%), Title+Artist (95%), Title only (85%) |
-| **Bible Verse Detection** | Auto-detects verses in agenda |
-| **Service Team Slides** | Creates slides with member photos |
-| **Attachments** | Auto-downloads & converts PPTX→PDF→slides, images→slides |
-| **Attachment Options** | Toggle import, PPTX→PDF, PDF→slides, images |
+## Report an issue or request a feature
 
-## 📦 Usage
+If you notice a bug, or need a feature. Please create an [issue on GitHub](https://github.com/ChurchApps/freeshow/issues).
 
-### Linux/macOS (Bash)
-```bash
-# Quick install
-curl -fsSL https://raw.githubusercontent.com/Felixstro-dev/FreeshowChurchToolsDownloader/main/freeshow-churchtools-patcher.sh | bash
+## Give feedback
 
-# With options
-./freeshow-churchtools-patcher.sh --path /opt/FreeShow --force
-./freeshow-churchtools-patcher.sh --dry-run
-```
+Feedback is welcome! Please [open a discussion here](https://github.com/orgs/ChurchApps/discussions/categories/freeshow) or send a mail to [dev@freeshow.app](mailto:dev@freeshow.app).
 
-### Windows (PowerShell)
-```powershell
-Set-ExecutionPolicy Bypass -Scope Process -Force
-iwr https://raw.githubusercontent.com/Felixstro-dev/FreeshowChurchToolsDownloader/main/freeshow-churchtools-patcher.ps1 -UseBasicParsing | iex
+## Help translate
 
-# With options
-.\freeshow-churchtools-patcher.ps1 -FreeShowPath "C:\Program Files\FreeShow" -Force
-```
+Head over to [FreeShow on Transifex](https://app.transifex.com/nettbiter/freeshow/) to request a language.
 
-### Cross-platform (Node.js)
-```bash
-npx freeshow-churchtools-patcher
-# Options:
-npx freeshow-churchtools-patcher --path /opt/FreeShow --force
-npx freeshow-churchtools-patcher --dry-run
-```
+## Help the development
 
-## 🔧 What Gets Patched
+You are welcome to contribute to the code!
 
-1. **Backup** - Creates `app.asar.backup-<timestamp>`
-2. **Extracts** `app.asar` to temp directory
-3. **Injects** ChurchTools provider into `ContentProviderRegistry`
-4. **Adds** ChurchTools provider stub + types
-5. **Rebuilds** `app.asar`
+1. Clone the code in this repo
+2. Install [Node.js](https://nodejs.org/en/download/)
+3. Install [Python 3.12](https://www.python.org/downloads/), and the [`setuptools`](https://pypi.org/project/setuptools/) package
+4. On Windows, download [Visual Studio](https://visualstudio.microsoft.com/downloads/) and install "Desktop development with C++", also select the "Windows 10 SDK"
+5. On Debian/Ubuntu, install the native build dependencies: `sudo apt-get install build-essential pkg-config libfontconfig1-dev libudev-dev libusb-1.0-0-dev`
+6. In the terminal, run: `npm install`
+7. To start the app, run: `npm start`
 
-## 🔧 After Patching
+## Join us on Slack
 
-1. **Restart FreeShow**
-2. **Settings → ChurchTools** tab
-3. **Enter credentials:**
-   - Base URL: `https://your-church.churchtools.de`
-   - Client ID & Secret: From ChurchTools → System Settings → API → OAuth Clients
-4. **Test Connection** → **Connect** (opens OAuth in browser)
-5. **Import → ChurchTools** → Select service → **Preview** → **Import**
-
-## ⚙️ Customization Options
-
-### Via Settings UI (After Patching)
-Configure in **Settings → ChurchTools → Anhang-Optionen**:
-
-| Option | Default | Description |
-|--------|---------|-------------|
-| **Anhänge importieren** | ✅ On | Enable/disable attachment import |
-| **PPTX zu Folien konvertieren** | ✅ On | Convert PowerPoint to slides |
-| **PDF zu Folien konvertieren** | ✅ On | Convert PDF to slides |
-| **Bilder als Folien importieren** | ✅ On | Import images as slides |
-| **Max. Anhang-Größe (MB)** | 50 | Size limit for attachments |
-
-### Via Config File (Advanced)
-Create `churchtools-config.json` in FreeShow's config directory:
-
-```json
-{
-  "attachmentOptions": {
-    "importAttachments": true,
-    "convertPptxToSlides": true,
-    "convertPdfToSlides": true,
-    "importImagesAsSlides": true,
-    "maxAttachmentSizeMB": 100,
-    "allowedAttachmentTypes": ["pptx", "ppt", "pdf", "jpg", "jpeg", "png", "gif", "webp", "mp4", "mov"],
-    "autoDownloadAttachments": true,
-    "convertPptxToPdf": true,
-    "pdfQuality": "high"
-  },
-  "importOptions": {
-    "downloadFiles": true,
-    "downloadSongs": true,
-    "uploadSongSheets": false,
-    "createServiceSlides": true,
-    "createAppointmentSlides": false,
-    "assignBackgrounds": true,
-    "songMatching": {
-      "threshold": 85,
-      "preferCCLI": true,
-      "preferTitleArtist": true
-    },
-    "bibleVerseDetection": {
-      "enabled": true,
-      "createSlides": true,
-      "slideTemplate": "default"
-    },
-    "serviceTeam": {
-      "createSlides": true,
-      "includePhotos": true,
-      "photoSize": "medium",
-      "groupByService": true
-    }
-  },
-  "oauth": {
-    "autoRefreshToken": true,
-    "tokenRefreshBufferMinutes": 5
-  }
-}
-```
-
-### Via Patcher Command Line Options
-```bash
-# Linux/macOS
-./freeshow-churchtools-patcher.sh [options]
-
-# Windows
-.\freeshow-churchtools-patcher.ps1 [options]
-
-# Node.js
-npx freeshow-churchtools-patcher [options]
-```
-
-**Options:**
-| Option | Description |
-|--------|-------------|
-| `--path <path>` | Custom FreeShow installation path |
-| `--force` | Force overwrite existing backup |
-| `--dry-run` | Preview changes without applying |
-| `--config <file>` | Use custom config file |
-| `--no-backup` | Skip backup (not recommended) |
-| `--verbose` | Verbose output |
-
-### Environment Variables
-```bash
-export FREESHOW_CHURCHTOOLS_BASE_URL="https://your-church.churchtools.de"
-export FREESHOW_CHURCHTOOLS_CLIENT_ID="your-client-id"
-export FREESHOW_CHURCHTOOLS_CLIENT_SECRET="your-client-secret"
-export FREESHOW_CHURCHTOOLS_AUTO_IMPORT="true"
-export FREESHOW_CHURCHTOOLS_MAX_ATTACHMENT_SIZE="100"
-```
-
-## 🔄 Uninstall / Restore
-
-```bash
-# Restore from backup
-cp /path/to/app.asar.backup-<timestamp> /path/to/app.asar
-```
-
-## 🛠️ Build from Source (Full Features)
-
-For full OAuth flow, song import, Bible verses, service team slides, PPTX→PDF conversion:
-
-```bash
-git clone https://github.com/Felixstro-dev/FreeshowChurchToolsDownloader
-cd FreeshowChurchToolsDownloader
-npm ci
-npm run release:local
-# AppImage in dist/
-```
-
-## 🐛 Troubleshooting
-
-| Issue | Solution |
-|-------|----------|
-| "FreeShow not found" | Use `--path /custom/path/to/freeshow` |
-| "asar not found" | `npm install -g @electron/asar` |
-| "Permission denied" | Run with `sudo` or as Administrator |
-| GPU errors | Add `--no-sandbox --disable-gpu` to launch |
-
-## 📄 License
-
-GPL-3.0 - Same as FreeShow
-
-## 🤝 Contributing
-
-1. Fork the repo
-2. Create feature branch
-3. Submit PR
-
----
-
-**Built for the FreeShow community** 🙏
+If you would like to get involved contributing in any way, head over to our [Slack Channel](https://join.slack.com/t/livechurchsolutions/shared_invite/zt-i88etpo5-ZZhYsQwQLVclW12DKtVflg) and introduce yourself. We'd love to hear from you.

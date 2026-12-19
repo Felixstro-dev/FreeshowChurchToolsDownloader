@@ -1,7 +1,6 @@
 import Database from "better-sqlite3"
 import path, { join } from "path"
 import protobufjs from "protobufjs"
-import upath from "upath"
 // @ts-ignore (strange Rollup TS build problem, suddenly not realizing that the decleration exists)
 import MDBReader from "mdb-reader"
 // @ts-ignore
@@ -9,11 +8,11 @@ import WordExtractor from "word-extractor"
 import { ToMain } from "../../types/IPC/ToMain"
 import { sendToMain } from "../IPC/main"
 import { pptToShow } from "../output/ppt/pptToShow"
-import { asyncPool, doesPathExist, getDataFolderPath, getExtension, readFileAsync, readFileBufferAsync } from "../utils/files"
+import { asyncPool, doesPathExist, getDataFolderPath, getExtension, readFileAsync, readFileBufferAsync, toUnix } from "../utils/files"
 import { detectFileType } from "./bibleDetecter"
 import { filePathHashCode } from "./thumbnails"
 import { decompressZip, decompressZipStream, isZip } from "./zip"
-import type { ChurchToolsEventFull, ChurchToolsAgenda, ChurchToolsSong, ChurchToolsService, ChurchToolsServiceLead, ChurchToolsEventFile } from "../contentProviders/churchtools/types"
+import type { ChurchToolsImportProjectData } from "../contentProviders/churchtools/types"
 
 type FileData = { content: Buffer | string | object; path?: string; name?: string; extension?: string }
 
@@ -117,10 +116,6 @@ export async function importShow(id: string, files: string[] | null) {
     }
     if (id === "freeshow_overlay") {
         await importOverlay(files)
-        return
-    }
-    if (id === "churchtools") {
-        await importChurchTools()
         return
     }
 
@@ -268,46 +263,6 @@ async function importOverlay(files: string[]) {
     sendToMain(ToMain.IMPORT2, { channel: "freeshow_overlay", data })
 }
 
-/// CHURCHTOOLS ///
-
-async function importChurchTools(): Promise<void> {
-    // Open event selection popup instead of auto-importing
-    sendToMain(ToMain.ALERT, "churchtools.open_event_selection")
-}
-
-export interface ChurchToolsImportData {
-    event: ChurchToolsEventFull
-    agenda: ChurchToolsAgenda
-    songs: ChurchToolsSong[]
-    services: ChurchToolsService[]
-    serviceLeads: ChurchToolsServiceLead[]
-    eventFiles: ChurchToolsEventFile[]
-    convertedFiles?: { originalUrl: string; localPath: string; type: string }[]
-    attachmentOptions?: {
-        importAttachments: boolean
-        convertPptxToSlides: boolean
-        convertPdfToSlides: boolean
-        importImagesAsSlides: boolean
-    }
-}
-
-export async function createFreeShowProjectFromChurchTools(data: ChurchToolsImportData): Promise<any> {
-    // This will create a FreeShow project structure from ChurchTools data
-    // Implementation will be expanded
-    return {
-        type: "churchtools_project",
-        event: data.event,
-        agenda: data.agenda,
-        songs: data.songs,
-        services: data.services,
-        serviceLeads: data.serviceLeads,
-        eventFiles: data.eventFiles,
-        convertedFiles: data.convertedFiles,
-        attachmentOptions: data.attachmentOptions,
-        timestamp: Date.now()
-    }
-}
-
 /// ZIP ///
 
 async function extractZipDataAndMedia(filePath: string, importFolder: string) {
@@ -328,15 +283,16 @@ async function extractZipDataAndMedia(filePath: string, importFolder: string) {
         // check if path already exists on the system
         if (doesPathExist(rawPath)) return
 
-        const extension = upath.extname(rawPath)
-        const fileName = upath.basename(rawPath)
-        const hashedFileName = `${upath.basename(rawPath, extension)}__${filePathHashCode(rawPath)}${extension}`
+        const unixPath = toUnix(rawPath)
+        const extension = path.posix.extname(unixPath)
+        const fileName = path.posix.basename(unixPath)
+        const hashedFileName = `${path.posix.basename(unixPath, extension)}__${filePathHashCode(rawPath)}${extension}`
 
         // get file path hash to prevent the same file importing multiple times
         // this also ensures files with the same name don't get overwritten
-        const ext = upath.extname(fileName)
-        const pathHash = `${upath.basename(rawPath, ext)}_${filePathHashCode(upath.toUnix(rawPath))}${ext}`
-        const newMediaPath = upath.join(importFolder, pathHash)
+        const ext = path.posix.extname(fileName)
+        const pathHash = `${path.posix.basename(unixPath, ext)}_${filePathHashCode(unixPath)}${ext}`
+        const newMediaPath = path.posix.join(toUnix(importFolder), pathHash)
 
         replacedMedia[rawPath] = newMediaPath
 
@@ -394,4 +350,18 @@ async function decodeProto(filePath: string, fileContent: Buffer | null = null) 
 async function checkSpecial(file: FileData) {
     if (file.extension === "pro" && Buffer.isBuffer(file.content)) return await decodeProto("", file.content)
     return
+}
+
+export async function createFreeShowProjectFromChurchTools(data: Omit<ChurchToolsImportProjectData, "type" | "timestamp">): Promise<ChurchToolsImportProjectData> {
+    return {
+        type: "churchtools_project",
+        event: data.event,
+        agenda: data.agenda,
+        songs: data.songs,
+        services: data.services,
+        serviceLeads: data.serviceLeads,
+        eventFiles: data.eventFiles,
+        attachmentOptions: data.attachmentOptions,
+        timestamp: Date.now()
+    }
 }

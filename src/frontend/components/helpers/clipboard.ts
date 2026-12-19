@@ -69,7 +69,7 @@ import { deleteTimer } from "../drawer/timers/timers"
 import { updateSortedStageItems } from "../edit/scripts/itemHelpers"
 import { setCaret } from "../edit/scripts/textStyle"
 import { activeEdit } from "./../../stores"
-import { clone, keysToID, removeDeleted, removeDuplicates } from "./array"
+import { clone, keysToID, removeDeleted } from "./array"
 import { pasteText } from "./caretHelper"
 import { history } from "./history"
 import { deleteStore } from "./historyStores"
@@ -89,12 +89,12 @@ export function copy(clip: Clipboard | null = null, getData = true, shouldDuplic
         return
     }
 
-    if (window.getSelection()?.toString()) {
+    if (!shouldDuplicate && window.getSelection()?.toString()) {
         navigator.clipboard.writeText(window.getSelection()!.toString())
         return
     }
 
-    if (get(selected).id) copyData = get(selected)
+    if (get(selected).id) copyData = clone(get(selected))
     else if (get(activeEdit).items?.length) copyData = { id: "item", data: get(activeEdit) }
     else if (get(activePage) === "stage" && get(activeStage).items?.length) {
         copyData = { id: "stage_item", data: get(activeStage) }
@@ -133,7 +133,7 @@ export function paste(clip: Clipboard | null = null, extraData: any = {}, custom
     // if (clip.id === null || activeElem?.classList?.contains("edit")) {
 
     // edit item has its own paste function
-    if (activeElem?.closest(".editItem")) return
+    if (!isDuplicating && activeElem?.closest(".editItem")) return
 
     if (!isDuplicating && customElem?.closest(".edit")) activeElem = customElem
     if (!isDuplicating && activeElem?.closest(".edit")) {
@@ -466,7 +466,7 @@ const copyActions = {
     },
     slide: (data: any, fullGroup = false) => {
         const ref = getLayoutRef()
-        const layouts: any[] = []
+        let layouts: any[] = []
         const mediaData: any = {}
 
         // dont know why this is like this when ctrl + c
@@ -490,12 +490,16 @@ const copyActions = {
         if (fullGroup) {
             // select all children of group
             const allSlides = _show().get("slides")
-            const newIds: string[] = []
-            ids.forEach((id: string) => {
-                const children = allSlides[id]?.children || []
-                newIds.push(id, ...children)
+            const groupLayouts = new Map<string, any>()
+            ids.forEach((id: string, index: number) => {
+                const layout = layouts[index]
+                if (!groupLayouts.has(id)) groupLayouts.set(id, layout)
+                for (const childId of allSlides[id]?.children || []) {
+                    if (!groupLayouts.has(childId)) groupLayouts.set(childId, layout?.children?.[childId] || {})
+                }
             })
-            ids = removeDuplicates(newIds)
+            ids = [...groupLayouts.keys()]
+            layouts = [...groupLayouts.values()]
         }
 
         let slides = clone(_show().slides(ids).get())
@@ -613,7 +617,8 @@ const pasteActions = {
         const copiedIds: string[] = data.slides.map((a) => a.id)
         const newSlides: any[] = []
         const layouts: any[] = []
-        const addedChildren: string[] = []
+        // add children correctly if both parent and children is selected
+        const addedChildren: string[] = data.slides.flatMap((slide) => slide.children || []).filter((childId) => copiedIds.includes(childId))
 
         data.slides.forEach((slide, i) => {
             if (slide.group === null && addedChildren.includes(slide.id)) return
@@ -624,7 +629,7 @@ const pasteActions = {
             newSlides.push(slide)
 
             if (slide.children) {
-                const { clonedChildren, childrenLayouts } = cloneChildren(slide, data, i, copiedIds, addedChildren, newSlides, layouts)
+                const { clonedChildren, childrenLayouts } = cloneChildren(slide, data, i, addedChildren, newSlides, layouts)
                 slide.children = clonedChildren
                 const layout = data.layouts?.[i]
                 if (layout) {
@@ -658,13 +663,11 @@ const pasteActions = {
         const projectId = isTemplate ? get(editingProjectTemplate) : get(activeProject)
         if (!projectId || !data?.length) return
 
-        const store = isTemplate ? projectTemplates : projects
-        store.update((a) => {
-            if (!a[projectId]?.shows) return a
-            a[projectId].shows.push(...data)
-            a[projectId].modified = Date.now()
-            return a
-        })
+        const currentProject = isTemplate ? get(projectTemplates)[projectId] : get(projects)[projectId]
+        if (!currentProject?.shows) return
+
+        const projectItems = [...clone(currentProject.shows), ...clone(data)]
+        history({ id: "UPDATE", newData: { key: "shows", data: projectItems }, oldData: { id: projectId }, location: { page: "show", id: isTemplate ? "project_template" : "project_ref" } })
     },
     stage_item: (data: any) => {
         const stageId = get(activeStage).id
@@ -762,6 +765,7 @@ const deleteActions = {
         if (get(activePage) === "edit") refreshEditSlide.set(true)
     },
     group: (data: any) => {
+        if (!Array.isArray(data)) return
         history({ id: "SLIDES", oldData: { type: "delete_group", data: data.map(({ id }: any) => ({ id })) } })
     },
     action: (data: any) => {
@@ -988,6 +992,18 @@ const deleteActions = {
 
             if (get(activeShow)!.type === "section") {
                 activeShow.set(null)
+            }
+
+            // if "collapsed mode" is enabled in the project, then select the section the removed show was in so it does not collapse
+            if (get(projects)[projectId || ""].sectionsCollapsed) {
+                const removedShowIndex = indexes[0]
+                for (let i = removedShowIndex - 1; i >= 0; i--) {
+                    const show = projectItems[i]
+                    if (show?.type === "section") {
+                        activeShow.set({ ...show, index: i })
+                        break
+                    }
+                }
             }
         }
 
@@ -1370,14 +1386,14 @@ function pasteDrawerItem(data: any, type: "overlay" | "effect" | "template" | "s
     })
 }
 
-function cloneChildren(slide, data, i, copiedIds, addedChildren, newSlides, layouts) {
+function cloneChildren(slide, data, i, addedChildren, newSlides, layouts) {
     const clonedChildren: string[] = []
     const childrenLayouts: any = {}
 
-    slide.children.forEach((childId: string, j) => {
-        if (!copiedIds.includes(childId)) return
-        const childSlide: any = clone(data.slides.find((a) => a.id === childId))
-        if (!childSlide) return
+    slide.children.forEach((childId: string) => {
+        const sourceIndex = data.slides.findIndex((slide) => slide.id === childId)
+        if (sourceIndex < 0) return
+        const childSlide: any = clone(data.slides[sourceIndex])
 
         addedChildren.push(childId)
         const oldId = childSlide.id
@@ -1388,7 +1404,7 @@ function cloneChildren(slide, data, i, copiedIds, addedChildren, newSlides, layo
         const childIndex = newSlides.length
         newSlides.push(childSlide)
 
-        const layout = data.layouts?.[i + j + 1] || data.layouts?.[i]?.[oldId] || {}
+        const layout = data.layouts?.[sourceIndex] || data.layouts?.[i]?.children?.[oldId] || {}
         childrenLayouts[childSlide.id] = layout
         layouts[childIndex] = layout
     })

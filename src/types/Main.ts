@@ -27,6 +27,8 @@ export interface OS {
     platform: NodeJS.Platform
     name: string
     arch: string
+    wayland?: boolean
+    locale?: string
 }
 
 export interface SpotifyState {
@@ -110,6 +112,7 @@ export type SelectIds =
     | "ndi"
     | "omt"
     | "blackmagic"
+    | "vdo"
     | "camera"
     | "microphone"
     | "player"
@@ -165,7 +168,7 @@ export interface Clipboard {
 
 export interface SlidesOptions {
     columns: number
-    mode: "grid" | "simple" | "groups" | "list" | "lyrics" | "text"
+    mode: "grid" | "simple" | "groups" | "grouped" | "list" | "lyrics" | "text"
 }
 export interface MediaOptions {
     columns: number
@@ -221,7 +224,7 @@ export interface MediaStyle {
     cropping?: Partial<Cropping>
     style?: string // used to transfer styles from main item to cropped part (like border radius)
 
-    ignoreLayer?: boolean // foreground background type
+    isStandalone?: boolean // standalone background type
 }
 
 export type AudioType = "music" | "effect"
@@ -403,6 +406,10 @@ export type Popups =
     | "confirm"
     | "custom_text"
     | "import"
+    | "churchtools_import_preview"
+    | "churchtools_import_result"
+    | "churchtools_connect"
+    | "churchtools_config"
     | "export"
     | "show"
     | "delete_show"
@@ -419,7 +426,7 @@ export type Popups =
     | "manage_colors"
     | "manage_metadata"
     | "manage_dynamic_values"
-    | "player"
+    | "create_online"
     | "template_style_overrides"
     | "regex_manager"
     | "rename"
@@ -434,6 +441,7 @@ export type Popups =
     | "add_audio_effect"
     | "now_playing"
     | "aspect_ratio"
+    | "active_layers"
     | "max_lines"
     | "transition"
     | "media_fit"
@@ -461,6 +469,7 @@ export type Popups =
     | "manage_tags"
     | "about"
     | "update_manager"
+    | "performance"
     | "shortcuts"
     | "unsaved"
     | "restore"
@@ -478,6 +487,7 @@ export type Popups =
     | "cloud_sync"
     | "cloud_update"
     | "cloud_method"
+    | "cloud_s3"
     | "sync_categories"
     | "effect_items"
     | "timeline"

@@ -52,18 +52,17 @@ export function getFileName(path: string): string {
     return path
 }
 
-let pathJoiner = ""
 export function splitPath(path: string): string[] {
     if (typeof path !== "string") return []
     path = path.replace("file://", "")
-    if (path.indexOf("\\") > -1) pathJoiner = "\\"
-    if (path.indexOf("/") > -1) pathJoiner = "/"
-    return path.split(pathJoiner) || []
+    const separator = path.includes("/") ? "/" : path.includes("\\") ? "\\" : ""
+    return separator ? path.split(separator) : [path]
 }
 
 export function joinPath(path: string[]): string {
-    if (!pathJoiner) splitPath(path?.[0])
-    return path.join(pathJoiner)
+    const first = path?.[0] || ""
+    const joiner = first.includes("/") ? "/" : first.includes("\\") || /^[a-zA-Z]:$/.test(first) ? "\\" : "/"
+    return path.join(joiner)
 }
 
 export function isLocalFile(path: string): boolean {
@@ -395,7 +394,8 @@ export function addVideoMarker(id: string, time: number, name: string = "") {
 export function getMediaStyle(mediaObj: MediaStyle | undefined, currentStyle: Styles | undefined) {
     const fitOptions = {
         blurAmount: currentStyle?.blurAmount ?? 6,
-        blurOpacity: currentStyle?.blurOpacity || 0.3
+        blurOpacity: currentStyle?.blurOpacity || 0.3,
+        fitPosition: currentStyle?.fitPosition === "start" ? "0% 0%" : currentStyle?.fitPosition === "end" ? "100% 100%" : "center"
     }
 
     const mediaStyle: MediaStyle = {
@@ -418,6 +418,7 @@ export function getMediaStyle(mediaObj: MediaStyle | undefined, currentStyle: St
     if (!mediaObj && !currentStyle) return mediaStyle
 
     Object.keys(mediaStyle).forEach((key) => {
+        if (key === "fitOptions" && currentStyle) return
         if (!mediaObj?.[key]) return
         mediaStyle[key] = mediaObj[key]
     })
@@ -470,7 +471,7 @@ export async function loadThumbnail(input: string, size: number = mediaSize.draw
     const data = await requestMain(Main.GET_THUMBNAIL, { input, size })
     if (!data) return ""
 
-    thumbnailLoaded(data)
+    if (data.output) thumbnailLoaded(data)
     return data.output
 }
 

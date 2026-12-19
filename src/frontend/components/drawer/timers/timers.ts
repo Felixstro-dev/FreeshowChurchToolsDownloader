@@ -1,6 +1,6 @@
 import { get } from "svelte/store"
 import { uid } from "uid"
-import type { Timer } from "../../../../types/Show"
+import type { Item, Timer } from "../../../../types/Show"
 import { activeTimers, events, timers } from "../../../stores"
 import { clone, keysToID, sortByName } from "../../helpers/array"
 import { _show } from "../../helpers/shows"
@@ -58,12 +58,10 @@ export function createGlobalTimerFromLocalTimer(showId: string | undefined) {
 
     Object.keys(currentShow.slides).forEach(checkSlide)
     function checkSlide(slideId) {
-        const items: any[] = currentShow.slides[slideId]?.items
+        const items: Item[] = currentShow.slides[slideId]?.items
         if (!Array.isArray(items)) return
 
-        // TODO: "backup" global timer to show item.timer
-
-        let timerIndex = items.findIndex((a) => !a?.timerId && a?.timer && !a?.timer?.id)
+        let timerIndex = items.findIndex((a) => !a?.timerId && a?.timer && a?.timer?.id === undefined)
         while (timerIndex >= 0) {
             timerCreated = true
             const globalTimerId = uid()
@@ -81,8 +79,26 @@ export function createGlobalTimerFromLocalTimer(showId: string | undefined) {
                 return t
             })
 
-            timerIndex = items.findIndex((a) => !a.timerId && a.timer)
+            timerIndex = items.findIndex((a) => !a.timerId && a.timer && a.timer?.id === undefined)
         }
+
+        // create global timer from show item.timer data if the global timer doesn't exist
+        items.forEach((item) => {
+            if (item?.type !== "timer" || !item.timer?.id) return
+
+            const id = item.timer.id
+            if (get(timers)[id]) return
+
+            const newTimer = clone(item.timer) as Timer
+            delete newTimer.id
+            newTimer.name = newTimer.name || currentShow.name || ""
+            newTimer.type = newTimer.type || "counter"
+
+            timers.update((a) => {
+                a[id] = newTimer
+                return a
+            })
+        })
     }
 
     if (!timerCreated) return
@@ -104,7 +120,7 @@ export function getCurrentTimerValue(timer: Timer, ref: any, today: Date, update
             currentTime = timer.type === "pco_live" ? 0 : timer.startDynamic !== undefined ? (getTimerDynamicValue(timer.startDynamic) ?? 0) : timer.start || 0
         }
     } else if (timer.type === "clock") {
-        currentTime = getTimeUntilClock(timer.time!, today)
+        currentTime = getTimeUntilClock(timer.time!, today, null, getEffectiveDayOffset(timer, today))
     } else if (timer.type === "event") {
         let currentEvent = get(events)[timer.event || ""] || {}
         // if repeating event & has passed more than an hour ago
@@ -157,8 +173,20 @@ function getClosestUpcommingEvent(eventGroup: string) {
     return get(events)[closestId]
 }
 
-export function getTimeUntilClock(time: string, today: Date = new Date(), _updater: any = null) {
+export function getEffectiveDayOffset(timer: Timer, today: Date = new Date()): number {
+    const offset = Number(timer.dayOffset || 0)
+    if (offset <= 0 || !timer.dayOffsetDate) return Math.max(0, offset)
+
+    const [y, m, d] = timer.dayOffsetDate.split("-").map(Number)
+    if (!y || !m || !d) return offset
+
+    const daysPassed = Math.round((new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime() - new Date(y, m - 1, d).getTime()) / 86400000)
+    return Math.max(0, offset - Math.max(0, daysPassed))
+}
+
+export function getTimeUntilClock(time: string, today: Date = new Date(), _updater: any = null, dayOffset: number = 0) {
     const todayTime = new Date([today.getMonth() + 1, today.getDate(), today.getFullYear(), time].join(" "))
+    if (dayOffset > 0) todayTime.setDate(todayTime.getDate() + dayOffset)
     return (todayTime.getTime() - today.getTime()) / 1000
 }
 

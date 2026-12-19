@@ -1,6 +1,7 @@
 // Chromium command-line switches applied before app "ready"
 import { app } from "electron"
 import { config } from "../data/store"
+import { getLinuxPasswordStore } from "../../shared/linuxPasswordStore"
 
 function appendEnableFeatures(features: string) {
     const existing = app.commandLine.getSwitchValue("enable-features")
@@ -13,29 +14,40 @@ export function applyCommandLineSwitches() {
     app.commandLine.appendSwitch("disable-background-media-suspend")
 
     if (process.platform === "linux") applyLinuxSwitches()
-    if (process.platform === "darwin") applyMacSwitches()
-}
-
-function applyMacSwitches() {
-    // Skia Graphite renders pixelated with hardware acceleration on macOS (Chromium bug with
-    // downsampling, MSAA, and Retina text/graphics scaling in Chromium 156 / Electron 45),
-    // so we use the Ganesh backend. FS_MAC_GRAPHITE=1 keeps Graphite for testing newer Electron versions.
-    if (process.env.FS_MAC_GRAPHITE === "1") {
-        console.info("[MAC] FS_MAC_GRAPHITE=1: Skia Graphite kept enabled")
-        return
-    }
-    app.commandLine.appendSwitch("disable-features", "SkiaGraphite")
-
-    // Under Ganesh on macOS, Chromium disables VideoToolbox hardware HEVC decoding unless explicitly
-    // enabled, and needs the Metal ANGLE backend to bind CVPixelBuffer/IOSurface textures properly.
-    appendEnableFeatures("PlatformHEVCDecoderSupport,VideoToolboxVideoDecoder")
-    app.commandLine.appendSwitch("use-angle", "metal")
 }
 
 function applyLinuxSwitches() {
-    // Offscreen windows on Linux need throttling disabled so paint events keep arriving
-    app.commandLine.appendSwitch("disable-gpu-vsync")
-    app.commandLine.appendSwitch("disable-frame-rate-limit")
+    // Electron/Chromium may choose the insecure `basic_text` backend on Linux
+    // desktops that don't identify as GNOME or KDE. Prefer the Secret Service by
+    // default, while preserving an explicit command-line selection and supporting
+    // KWallet. If the requested keyring is unavailable, safeStorage reports false
+    // and ChurchTools credentials are not silently saved in plaintext.
+    const requestedStore = process.argv.find((arg) => arg.startsWith("--password-store="))?.split("=")[1]
+    const currentStore = app.commandLine.getSwitchValue("password-store")
+    const isInsecureDefault = !currentStore || currentStore === "basic" || currentStore === "basic_text"
+    if (!requestedStore && isInsecureDefault) {
+        // Chromium may already have set the insecure default, and appendSwitch
+        // does not replace an existing switch.
+        if (currentStore) app.commandLine.removeSwitch("password-store")
+        app.commandLine.appendSwitch("password-store", getLinuxPasswordStore())
+    }
+
+    // Note: Electron 38+ defaults --ozone-platform-hint to "auto", which selects native Wayland when
+    // WAYLAND_DISPLAY is set. Chromium initializes the Ozone backend before main-process JS runs,
+    // so app.commandLine.appendSwitch("ozone-platform", "x11") here is too late to switch platforms.
+    // Users on Wayland who need multi-monitor output window positioning (setPosition/setBounds) or
+    // Ctrl+click window dragging should launch with --ozone-platform=x11 on the CLI / .desktop entry.
+
+    // Keep vsync enabled by default for smooth frame pacing on visible output windows;
+    // updateOsrPaintDrive() already drives offscreen paints on Linux. Headless/compositor-less
+    // setups where BeginFrame stalls can opt in with FS_LINUX_DISABLE_VSYNC=1.
+    if (process.env.FS_LINUX_DISABLE_VSYNC === "1") {
+        app.commandLine.appendSwitch("disable-gpu-vsync")
+        app.commandLine.appendSwitch("disable-frame-rate-limit")
+        console.info("[LINUX] FS_LINUX_DISABLE_VSYNC=1: GPU vsync and frame rate limit DISABLED")
+    }
+
+    // Offscreen/background windows on Linux need throttling disabled so paint events keep arriving
     app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion")
     app.commandLine.appendSwitch("disable-renderer-backgrounding")
     app.commandLine.appendSwitch("disable-background-timer-throttling")
@@ -43,13 +55,19 @@ function applyLinuxSwitches() {
 
     // VA-API hardware video decode/encode
     const linuxVaapi = process.env.FS_LINUX_VAAPI
-    if (linuxVaapi !== "0" && config.get("disableHardwareAcceleration") !== true) {
+    const renderNodePinned = app.commandLine.hasSwitch("render-node-override")
+    if (linuxVaapi === "0") {
+        console.info("[LINUX] FS_LINUX_VAAPI=0: VA-API hardware video decode DISABLED")
+    } else if (renderNodePinned && !linuxVaapi) {
+        // On multi-GPU Linux with --render-node-override, VA-API can decode on a different
+        // DRM node than Chromium's pinned GBM device, causing gbm_bo_import to fail and
+        // crash the GPU process (exit_code=8704). Users can still opt in with FS_LINUX_VAAPI=1.
+        console.info("[LINUX] VA-API hardware video decode skipped (--render-node-override is active; set FS_LINUX_VAAPI=1 to force)")
+    } else if (config.get("disableHardwareAcceleration") !== true) {
         let vaapiFeatures = "AcceleratedVideoDecodeLinuxGL,AcceleratedVideoEncoder,VaapiIgnoreDriverChecks"
-        if (linuxVaapi === "zero") vaapiFeatures += ",AcceleratedVideoDecodeLinuxZeroCopyGL"
+        if (linuxVaapi === "zero") vaapiFeatures += "AcceleratedVideoDecodeLinuxZeroCopyGL"
         appendEnableFeatures(vaapiFeatures)
         console.info(`[LINUX] VA-API hardware video decode enabled by default (--enable-features=${app.commandLine.getSwitchValue("enable-features")})`)
-    } else if (linuxVaapi === "0") {
-        console.info("[LINUX] FS_LINUX_VAAPI=0: VA-API hardware video decode DISABLED")
     }
 
     if (process.env.FS_LINUX_MEDIA_LOG === "1") {

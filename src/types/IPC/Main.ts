@@ -1,13 +1,19 @@
 import type { Display } from "electron"
+import type { ChatMessage, ChatResponse } from "../Chat"
+import type { ChurchToolsErrorCode } from "../../shared/churchtoolsErrors"
 import type { ExifData } from "exif"
 import type { Stats } from "fs"
 import type { Bible } from "json-bible/lib/Bible"
+import type { S3Config } from "../../electron/cloud/s3/S3Client"
+import type { S3PublicConfig } from "../../electron/cloud/S3SyncManager"
 import type { SyncProviderId } from "../../electron/cloud/syncManager"
 import type { ContentFile, ContentLibraryCategory, ContentProviderId, MediaLicense } from "../../electron/contentProviders/base/types"
+import type { ChurchToolsAttachmentOptions, ChurchToolsDownloadOptions, ChurchToolsDownloadedFile, ChurchToolsEvent, ChurchToolsEventFile, ChurchToolsImportProjectData } from "../../electron/contentProviders/churchtools/types"
 import type { PCOFolderTreeNode } from "../../electron/contentProviders/planningCenter/request"
 import type { _store } from "../../electron/data/store"
 import type { EncoderDetection } from "../../electron/streaming/encoderDetection"
 import type { TimecodeMode } from "../../electron/timecode/timecode"
+import type { PerformanceMetrics } from "../../electron/utils/performance"
 import type { AIProviderId, AiSetupOptions, EngineStatus } from "../ai/Ai"
 import type { SttEngineOptions } from "../ai/AiSettings"
 import type { ErrorLog, FileFolder, LessonsData, LyricSearchResult, MainFilePaths, Media, MediaCodecInfo, OS, SpotifyState, Subtitle } from "../Main"
@@ -56,6 +62,7 @@ export enum Main {
     MINIMIZE = "MINIMIZE",
     FULLSCREEN = "FULLSCREEN",
     /////
+    GET_CONFIG_DATA = "GET_CONFIG_DATA",
     IMPORT = "IMPORT",
     IMPORT_FILES = "IMPORT_FILES",
     BIBLE = "BIBLE",
@@ -92,6 +99,7 @@ export enum Main {
     GET_WINDOWS = "GET_WINDOWS",
     GET_DISPLAYS = "GET_DISPLAYS",
     GET_GRAPHICS_DEVICES = "GET_GRAPHICS_DEVICES",
+    GET_PERFORMANCE_METRICS = "GET_PERFORMANCE_METRICS",
     OUTPUT = "OUTPUT",
     DOES_MEDIA_EXIST = "DOES_MEDIA_EXIST",
     GET_THUMBNAIL = "GET_THUMBNAIL",
@@ -100,6 +108,7 @@ export enum Main {
     READ_EXIF = "READ_EXIF",
     MEDIA_CODEC = "MEDIA_CODEC",
     MEDIA_TRACKS = "MEDIA_TRACKS",
+    WEBSITE_CAPTURE = "WEBSITE_CAPTURE",
     DOWNLOAD_LESSONS_MEDIA = "DOWNLOAD_LESSONS_MEDIA",
     MEDIA_DOWNLOAD = "MEDIA_DOWNLOAD",
     MEDIA_IS_DOWNLOADED = "MEDIA_IS_DOWNLOADED",
@@ -122,11 +131,16 @@ export enum Main {
     WEBSOCKET_STOP = "WEBSOCKET_STOP",
     API_TRIGGER = "API_TRIGGER",
     EMIT_OSC = "EMIT_OSC",
+    CHAT_RESPONSE = "CHAT_RESPONSE",
+    CHAT_MESSAGE = "CHAT_MESSAGE",
     GET_MIDI_OUTPUTS = "GET_MIDI_OUTPUTS",
     GET_MIDI_INPUTS = "GET_MIDI_INPUTS",
     SEND_MIDI = "SEND_MIDI",
     RECEIVE_MIDI = "RECEIVE_MIDI",
     CLOSE_MIDI = "CLOSE_MIDI",
+    GET_HID_DEVICES = "GET_HID_DEVICES",
+    RECEIVE_HID = "RECEIVE_HID",
+    CLOSE_HID = "CLOSE_HID",
     GET_LYRICS = "GET_LYRICS",
     SEARCH_LYRICS = "SEARCH_LYRICS",
     RECORDER = "RECORDER",
@@ -152,6 +166,8 @@ export enum Main {
     RESTORE_CLOUD_BACKUP = "RESTORE_CLOUD_BACKUP",
     GET_CONVERSATION_ID = "GET_CONVERSATION_ID",
     SEND_SOCKET_MESSAGE = "SEND_SOCKET_MESSAGE",
+    S3_SYNC_GET_CONFIG = "S3_SYNC_GET_CONFIG",
+    S3_SYNC_SET_CONFIG = "S3_SYNC_SET_CONFIG",
     // Provider-based routing
     PROVIDER_LOAD_SERVICES = "PROVIDER_LOAD_SERVICES",
     PROVIDER_CONNECTIONS = "PROVIDER_CONNECTIONS",
@@ -162,6 +178,7 @@ export enum Main {
     PCO_PUSHER_AUTH = "PCO_PUSHER_AUTH",
     PCO_FETCH_SERVICE_TREE = "PCO_FETCH_SERVICE_TREE",
     PCO_LOAD_PLAN = "PCO_LOAD_PLAN",
+    PCO_CHECK_PLANS = "PCO_CHECK_PLANS",
     ONSTAGE_LOAD_SERVICE = "ONSTAGE_LOAD_SERVICE",
     ONSTAGE_GET_TEAMS = "ONSTAGE_GET_TEAMS",
     ONSTAGE_SWITCH_TEAM = "ONSTAGE_SWITCH_TEAM",
@@ -197,15 +214,19 @@ export enum Main {
     AI_LLM_COMPLETE = "AI_LLM_COMPLETE",
     // ChurchTools
     CHURCHTOOLS_TEST_CONNECTION = "CHURCHTOOLS_TEST_CONNECTION",
+    CHURCHTOOLS_SAVE_CREDENTIALS = "CHURCHTOOLS_SAVE_CREDENTIALS",
+    CHURCHTOOLS_GET_STATUS = "CHURCHTOOLS_GET_STATUS",
     CHURCHTOOLS_GET_EVENTS = "CHURCHTOOLS_GET_EVENTS",
-    CHURCHTOOLS_PROCESS_IMPORT = "CHURCHTOOLS_PROCESS_IMPORT",
-    CHURCHTOOLS_IMPORT_EVENT = "CHURCHTOOLS_IMPORT_EVENT"
+    CHURCHTOOLS_DOWNLOAD_FILES = "CHURCHTOOLS_DOWNLOAD_FILES",
+    CHURCHTOOLS_IMPORT_EVENT = "CHURCHTOOLS_IMPORT_EVENT",
+    CHURCHTOOLS_CHECK_PERMISSIONS = "CHURCHTOOLS_CHECK_PERMISSIONS"
 }
 
 export interface MainSendPayloads {
     // DEV
     [Main.LOG]: any
     /////
+    [Main.GET_CONFIG_DATA]: { key: string }
     [Main.IMPORT]: { channel: string; format: { name: string; extensions: string[] } }
     [Main.IMPORT_FILES]: { id: string; paths: string[] }
     [Main.BIBLE]: { id: string; name: string }
@@ -230,10 +251,11 @@ export interface MainSendPayloads {
     [Main.DOES_MEDIA_EXIST]: { path: string; creationTime?: number; noCache?: boolean }
     [Main.GET_THUMBNAIL]: { input: string; size: number }
     [Main.SAVE_IMAGE]: { id?: string; path?: string; base64?: string; buffer?: ArrayBuffer; filePath?: string[]; format?: "png" | "jpg"; openFolder?: boolean }
-    [Main.PDF_TO_IMAGE]: { filePath: string }
+    [Main.PDF_TO_IMAGE]: { filePath: string; returnImagesOnly?: boolean }
     [Main.READ_EXIF]: { id: string }
     [Main.MEDIA_CODEC]: { path: string }
     [Main.MEDIA_TRACKS]: { path: string }
+    [Main.WEBSITE_CAPTURE]: { id: string; action: "start" | "stop" | "input" | "nav" | "zoom" | "thumbnail" | "sync"; url?: string; width?: number; height?: number; input?: any; nav?: "back" | "forward" | "reload" | "home"; zoom?: number }
     [Main.DOWNLOAD_LESSONS_MEDIA]: LessonsData[]
     [Main.MEDIA_DOWNLOAD]: { url: string; contentFile?: any }
     [Main.MEDIA_IS_DOWNLOADED]: { url: string; contentFile?: any }
@@ -248,11 +270,16 @@ export interface MainSendPayloads {
     [Main.WEBSOCKET_START]: { port?: number; password?: string }
     [Main.API_TRIGGER]: { action: string; returnId: string; data: any }
     [Main.EMIT_OSC]: { signal: any; data: any }
+    [Main.CHAT_RESPONSE]: ChatResponse
+    [Main.CHAT_MESSAGE]: Pick<ChatMessage, "id" | "sender" | "direction" | "text" | "timestamp" | "metadata">
     [Main.GET_MIDI_OUTPUTS]: string[]
     [Main.GET_MIDI_INPUTS]: string[]
     [Main.SEND_MIDI]: any
     [Main.RECEIVE_MIDI]: any
     [Main.CLOSE_MIDI]: { id: string }
+    [Main.GET_HID_DEVICES]: undefined
+    [Main.RECEIVE_HID]: { path: string }
+    [Main.CLOSE_HID]: { path: string }
     [Main.GET_LYRICS]: { song: LyricSearchResult }
     [Main.SEARCH_LYRICS]: { artist: string; title: string }
     [Main.RESTORE]?: { path: string }
@@ -266,7 +293,7 @@ export interface MainSendPayloads {
     [Main.MEDIA_FOLDER_COPY]: { paths: string[] }
     [Main.FILE_INFO]: string
     [Main.READ_FOLDER]: { path: string | string[]; depth?: number; generateThumbnails?: boolean; captureFolderContent?: boolean }
-    [Main.READ_FILE]: { path: string }
+    [Main.READ_FILE]: { path: string; decodeTextBuffer?: boolean }
     [Main.OPEN_FOLDER]: { channel: string; title?: string; path?: string }
     [Main.OPEN_FILE]: { id: string; channel: string; title?: string; filter: any; multiple: boolean; read?: boolean }
     // SYNC
@@ -277,6 +304,8 @@ export interface MainSendPayloads {
     [Main.RESTORE_CLOUD_BACKUP]: { id: SyncProviderId; churchId: string; teamId: string }
     [Main.GET_CONVERSATION_ID]: { teamId: string }
     [Main.SEND_SOCKET_MESSAGE]: { churchId: string; teamId: string; displayName: string; content: string }
+    [Main.S3_SYNC_GET_CONFIG]: undefined
+    [Main.S3_SYNC_SET_CONFIG]: S3Config | null
     // Provider-based routing
     [Main.PROVIDER_LOAD_SERVICES]: { providerId: ContentProviderId; cloudOnly?: boolean; data?: any }
     [Main.PROVIDER_DISCONNECT]: { providerId: ContentProviderId; scope?: string }
@@ -286,6 +315,7 @@ export interface MainSendPayloads {
     [Main.PCO_PUSHER_AUTH]: { socketId: string; channelName: string; serviceTypeId: string }
     [Main.PCO_FETCH_SERVICE_TREE]: undefined
     [Main.PCO_LOAD_PLAN]: { serviceTypeId: string; planId: string }
+    [Main.PCO_CHECK_PLANS]: { plans: { serviceTypeId: string; planId: string }[] }
     [Main.ONSTAGE_LOAD_SERVICE]: { serviceId: string; data?: any }
     [Main.ONSTAGE_GET_TEAMS]: undefined
     [Main.ONSTAGE_SWITCH_TEAM]: { teamId: string }
@@ -316,10 +346,46 @@ export interface MainSendPayloads {
     [Main.AI_SET_KEY]: { providerId: AIProviderId; key: string }
     [Main.AI_LLM_COMPLETE]: { providerId: AIProviderId; model: string; options: { systemPrompt?: string; prompt: string; jsonSchema?: any; temperature?: number; maxTokens?: number } }
     // ChurchTools
-    [Main.CHURCHTOOLS_TEST_CONNECTION]: { baseUrl: string; clientId: string; clientSecret: string },
-    [Main.CHURCHTOOLS_GET_EVENTS]: { baseUrl: string; clientId: string; clientSecret: string; fromDate?: string; toDate?: string },
-    [Main.CHURCHTOOLS_PROCESS_IMPORT]: { previewData: any; importOptions: any; selectedEvent: any },
-    [Main.CHURCHTOOLS_IMPORT_EVENT]: { eventId: number; config?: { baseUrl: string; clientId: string; clientSecret: string; attachmentOptions?: { importAttachments?: boolean; convertPptxToSlides?: boolean; convertPdfToSlides?: boolean; importImagesAsSlides?: boolean; maxAttachmentSizeMB?: number; allowedAttachmentTypes?: string[] } } }
+    [Main.CHURCHTOOLS_TEST_CONNECTION]: {
+        baseUrl: string
+        authMethod?: "oauth" | "pat"
+        clientId?: string
+        clientSecret?: string
+        pat?: string
+    }
+    [Main.CHURCHTOOLS_CHECK_PERMISSIONS]: {
+        baseUrl: string
+        authMethod?: "oauth" | "pat"
+        clientId?: string
+        clientSecret?: string
+        pat?: string
+    }
+    [Main.CHURCHTOOLS_SAVE_CREDENTIALS]: {
+        baseUrl?: string
+        pat?: string
+        /** Explicit confirmation to store the token unencrypted when safeStorage is unavailable. */
+        allowPlaintext?: boolean
+        /** Remove the stored address and token instead of saving new ones. */
+        clear?: boolean
+    }
+    [Main.CHURCHTOOLS_GET_STATUS]: undefined
+    [Main.CHURCHTOOLS_GET_EVENTS]: {
+        fromDate?: string
+        toDate?: string
+        /** Only return events that have an agenda (used by the import preview). */
+        agendaOnly?: boolean
+    }
+    [Main.CHURCHTOOLS_DOWNLOAD_FILES]: {
+        eventFiles: ChurchToolsEventFile[]
+        options?: ChurchToolsDownloadOptions
+    }
+    [Main.CHURCHTOOLS_IMPORT_EVENT]: {
+        eventId: number
+        config?: {
+            localSongsFolder?: string
+            attachmentOptions?: Partial<ChurchToolsAttachmentOptions> & { allowedAttachmentTypes?: string[] }
+        }
+    }
 }
 
 export interface MainReturnPayloads {
@@ -354,6 +420,7 @@ export interface MainReturnPayloads {
     [Main.CLOSE]: boolean | void
     [Main.MAXIMIZED]: boolean
     /////////////////////
+    [Main.GET_CONFIG_DATA]: string
     [Main.BIBLE]: { id: string; error?: string; content?: [string, Bible] }
     [Main.SHOW]: { id: string; error?: string; content?: [string, Show] }
     ///
@@ -367,10 +434,11 @@ export interface MainReturnPayloads {
     [Main.FULL_SHOWS_LIST]: string[]
     [Main.GET_SCREENS]: Promise<{ name: string; id: string }[]>
     [Main.GET_GRAPHICS_DEVICES]: Promise<{ value: string; label: string }[]>
+    [Main.GET_PERFORMANCE_METRICS]: PerformanceMetrics
     [Main.GET_WINDOWS]: Promise<{ name: string; id: string }[]>
     [Main.DOES_MEDIA_EXIST]: Promise<{ path: string; exists: boolean; creationTime?: number }>
     [Main.GET_THUMBNAIL]: Promise<{ output: string; input: string; size: number }>
-    // [Main.PDF_TO_IMAGE]: Promise<string[]>
+    [Main.PDF_TO_IMAGE]: Promise<{ images: string[]; name: string } | undefined>
     [Main.READ_EXIF]: Promise<{ id: string; exif: ExifData | undefined }>
     [Main.MEDIA_CODEC]: Promise<MediaCodecInfo>
     [Main.MEDIA_TRACKS]: Promise<{ path: string; tracks: Subtitle[] }>
@@ -381,6 +449,7 @@ export interface MainReturnPayloads {
     [Main.SLIDESHOW_GET_APPS]: string[]
     [Main.GET_MIDI_OUTPUTS]: { name: string }[]
     [Main.GET_MIDI_INPUTS]: { name: string }[]
+    [Main.GET_HID_DEVICES]: Promise<any[]>
     [Main.GET_LYRICS]: Promise<{ lyrics: string; source: string; title: string; artist: string }>
     [Main.SEARCH_LYRICS]: Promise<LyricSearchResult[]>
     [Main.GET_SIMILAR]: { path: string; name: string }[]
@@ -399,11 +468,14 @@ export interface MainReturnPayloads {
     [Main.CLOUD_SYNC]: Promise<{ success?: boolean; error?: string; changedFiles?: any[]; downloadedShowIds?: string[]; replacedShows?: string[] }>
     [Main.GET_CONVERSATION_ID]: Promise<string | null>
     [Main.SEND_SOCKET_MESSAGE]: Promise<boolean>
+    [Main.S3_SYNC_GET_CONFIG]: S3PublicConfig | null
+    [Main.S3_SYNC_SET_CONFIG]: Promise<{ success: boolean; error?: string }>
     // Provider-based routing
     [Main.PROVIDER_CONNECTIONS]: { [key in ContentProviderId]?: boolean }
     [Main.PROVIDER_DISCONNECT]: { success: boolean }
     [Main.PROVIDER_FETCH_FOLDERS]: Promise<PCOFolderTreeNode[]>
     [Main.PCO_FETCH_SERVICE_TREE]: Promise<PCOFolderTreeNode[]>
+    [Main.PCO_CHECK_PLANS]: Promise<{ planId: string; updatedAt: string; itemsCount: number; missing?: boolean }[]>
     [Main.PCO_LIVE_GET]: Promise<{ liveId: string | null; liveChannel: string | null; orgId: string | null; liveStartAt: string | null; liveEndAt: string | null; length: number | null; isPreService: boolean; serviceStartAt: string | null; serviceEndAt: string | null } | null>
     [Main.PCO_PUSHER_AUTH]: Promise<{ auth: string; channel_data?: string } | null>
     [Main.ONSTAGE_GET_TEAMS]: Promise<{ id: string; name: string; current: boolean }[]>
@@ -432,11 +504,16 @@ export interface MainReturnPayloads {
     [Main.AI_SETUP]: Promise<boolean>
     [Main.AI_SET_KEY]: Promise<boolean>
     [Main.AI_LLM_COMPLETE]: Promise<{ text: string; error?: string; code?: string; retryAfter?: number }>
+    // PROVIDERS
+    [Main.PROVIDER_STARTUP_LOAD]: Promise<boolean>
     // ChurchTools
-    [Main.CHURCHTOOLS_TEST_CONNECTION]: Promise<{ success: boolean; message: string }>,
-    [Main.CHURCHTOOLS_GET_EVENTS]: Promise<{ events: any[] }>,
-    [Main.CHURCHTOOLS_PROCESS_IMPORT]: Promise<{ success: boolean; message: string }>,
-    [Main.CHURCHTOOLS_IMPORT_EVENT]: Promise<{ success: boolean; message: string }>
+    [Main.CHURCHTOOLS_TEST_CONNECTION]: Promise<{ success: boolean; message: string; errorCode?: ChurchToolsErrorCode }>
+    [Main.CHURCHTOOLS_SAVE_CREDENTIALS]: Promise<{ success: boolean; encrypted: boolean; error?: string }>
+    [Main.CHURCHTOOLS_GET_STATUS]: Promise<{ hasStoredPat: boolean; encryptionAvailable: boolean; baseUrl: string }>
+    [Main.CHURCHTOOLS_CHECK_PERMISSIONS]: Promise<{ success: boolean; missing: string[]; message?: string; errorCode?: ChurchToolsErrorCode }>
+    [Main.CHURCHTOOLS_GET_EVENTS]: Promise<{ success: true; events: ChurchToolsEvent[] } | { success: false; error: string; errorCode?: ChurchToolsErrorCode }>
+    [Main.CHURCHTOOLS_DOWNLOAD_FILES]: Promise<{ success: true; files: ChurchToolsDownloadedFile[] } | { success: false; error: string; errorCode?: ChurchToolsErrorCode }>
+    [Main.CHURCHTOOLS_IMPORT_EVENT]: Promise<{ success: boolean; message: string; data?: ChurchToolsImportProjectData; errorCode?: ChurchToolsErrorCode }>
 }
 
 ///////////

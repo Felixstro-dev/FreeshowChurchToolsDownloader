@@ -8,8 +8,9 @@ import { setLocalFileModified } from "../cloud/syncManager"
 import { startBackup } from "../data/backup"
 import { defaultSettings, defaultSyncedSettings } from "../data/defaults"
 import { _store, safeStoreSet } from "../data/store"
+import { sanitizeChurchToolsSettingsForStorage } from "../contentProviders/churchtools/ChurchToolsCredentials"
 import { sendMain, sendToMain } from "../IPC/main"
-import { deleteFile, doesPathExist, getDataFolderPath, parseShow, readFile, writeFile } from "../utils/files"
+import { deleteFile, doesPathExist, getDataFolderPath, parseShow, readFile, sanitizeFileName, writeFile } from "../utils/files"
 import { checkIfMatching, clone, wait } from "../utils/helpers"
 import { renameShows } from "../utils/shows"
 
@@ -17,11 +18,28 @@ import { renameShows } from "../utils/shows"
 // Prevents sync writes from falsely flagging stores as newer.
 const TRACK_FILE_MODIFIED = ["EVENTS", "THEMES", "MEDIA"]
 
-let isSaving = false
-export async function save(data: SaveData) {
-    if (isSaving) return
-    isSaving = true
+let saveQueue: Promise<void> = Promise.resolve()
 
+export function save(data: SaveData): Promise<void> {
+    // Never drop a save that arrives while another save is running. In particular,
+    // ChurchTools imports must persist their project update after an in-flight
+    // autosave has finished.
+    const currentSave = saveQueue.then(() => saveNow(data))
+    saveQueue = currentSave.catch((error) => {
+        console.error("Save failed:", error)
+    })
+    return currentSave
+}
+
+async function saveNow(data: SaveData): Promise<void> {
+    // Never write a ChurchTools PAT in plaintext: encrypt it (or preserve the
+    // already encrypted value when the renderer does not know the token).
+    if (data.SETTINGS) data.SETTINGS = sanitizeChurchToolsSettingsForStorage(data.SETTINGS as Record<string, any>) as typeof data.SETTINGS
+
+    await saveData(data)
+}
+
+async function saveData(data: SaveData) {
     // auto backup right after startup does not need to write again
     const isAutoBackupOnly = !!data.customTriggers?.backup && !!data.customTriggers?.isAutoBackup && !data.customTriggers?.autosave && !data.closeWhenFinished
     if (isAutoBackupOnly) {
@@ -30,7 +48,6 @@ export async function save(data: SaveData) {
 
         startBackup({ customTriggers: data.customTriggers }).catch((err) => console.error("Backup failed:", err))
         sendToMain(ToMain.SAVE2, { closeWhenFinished: false, customTriggers: data.customTriggers })
-        isSaving = false
         return
     }
 
@@ -82,7 +99,8 @@ export async function save(data: SaveData) {
     if (data.showsCache) Object.entries(data.showsCache).forEach(saveShow)
     function saveShow([id, value]: [string, any]) {
         if (!value || !isValidJSON(value)) return
-        const filePath: string = path.join(showsPath, String(value.name || id) + ".show")
+        const safeName = sanitizeFileName(String(value.name || "")) || id
+        const filePath: string = path.join(showsPath, safeName + ".show")
         writeFile(filePath, JSON.stringify([id, value]), id)
     }
 
@@ -111,8 +129,6 @@ export async function save(data: SaveData) {
 
     if (data.closeWhenFinished) await wait(300) // make sure files are written before closing
     if (!reset) sendToMain(ToMain.SAVE2, { closeWhenFinished: data.closeWhenFinished, customTriggers: data.customTriggers })
-
-    isSaving = false
 }
 
 function isValidJSON(object: any) {

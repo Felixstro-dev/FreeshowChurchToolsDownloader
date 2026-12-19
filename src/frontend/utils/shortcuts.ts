@@ -161,7 +161,6 @@ export function keydown(e: KeyboardEvent) {
         return
     }
 
-    if (isComposing(e)) return
     if (get(guideActive)) return
 
     // clicking e.g. "Show" tab button will focus that making number tab change not work
@@ -329,8 +328,13 @@ export function isFormattingKey(e: KeyboardEvent): boolean {
     return formattingKeys.includes(key)
 }
 
+// Ignore shortcut triggers while an IME is composing (e.g. Enter to confirm candidate)
+export function initImeGuards() {
+    window.addEventListener("keydown", (e) => (isComposing(e) ? e.stopImmediatePropagation() : null), true)
+}
+
 // IME candidate window check
-export function isComposing(e: KeyboardEvent): boolean {
+function isComposing(e: KeyboardEvent): boolean {
     // while keyCode is deprecated, "keyCode === 229" is an official exception
     return e.isComposing || e.keyCode === 229
 }
@@ -533,10 +537,10 @@ export async function togglePlayingMedia(e: Event | null = null, back = false, a
         const shouldLoop = typeof projectItem?.loop === "boolean" ? projectItem.loop : videoType === "background" ? true : false
         const shouldBeMuted = typeof projectItem?.muted === "boolean" ? projectItem.muted : videoType === "background" ? true : false
 
-        const ignoreLayer = videoType === "foreground" || (videoType !== "background" && (type === "image" || !shouldLoop))
-        if (ignoreLayer) clearSlide(true)
+        const isStandalone = videoType === "foreground" || (videoType !== "background" && (type === "image" || !shouldLoop))
+        if (isStandalone) clearSlide(true)
 
-        const bg: any = { type, startAt: 0, muted: shouldBeMuted, loop: shouldLoop, ...mediaStyle, ignoreLayer }
+        const bg: any = { type, startAt: 0, muted: shouldBeMuted, loop: shouldLoop, ...mediaStyle, isStandalone }
 
         if (type === "player") {
             bg.id = item.id

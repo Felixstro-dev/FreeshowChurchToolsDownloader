@@ -3,7 +3,7 @@ import { BlackmagicBridge as BlackmagicSender } from "../../blackmagic/Blackmagi
 import { OutputHelper } from "../../output/OutputHelper"
 import { getRtmpEncoderSetting } from "../../streaming/encoderDetection"
 import { OutputRecording } from "../../streaming/OutputRecording"
-import { RtmpBridge as RtmpStreamer } from "../../streaming/RtmpBridge"
+import { EncoderBridge } from "../../streaming/RtmpBridge"
 import { WebRtcHost } from "../../streaming/WebRtcHost"
 import { CaptureHelper } from "../CaptureHelper"
 import { CaptureTransmitter } from "./CaptureTransmitter"
@@ -59,7 +59,7 @@ export class CaptureLifecycle {
         }
 
         this.updateWebRtcHostState()
-        this.updateRtmpState()
+        this.updateEncoderState()
 
         // OSR outputs are driven by paint events; non-OSR runs the capture loop if not already running
         if (!output.osr && !captureOptions.frameSubscription) {
@@ -175,7 +175,7 @@ export class CaptureLifecycle {
 
     static stopCapture(id: string) {
         this.captureLoopToken[id] = (this.captureLoopToken[id] || 0) + 1
-        this.activeCaptures.delete(id)
+        const wasActive = this.activeCaptures.delete(id)
 
         const output = OutputHelper.getOutput(id)
         const capture = output?.captureOptions
@@ -189,13 +189,13 @@ export class CaptureLifecycle {
         const channels = ["ndi", "omt", "blackmagic", "server", "stage", "webrtc", "rtmp", "recorder"]
         channels.forEach((channel) => CaptureHelper.Transmitter.stopChannel(id, channel))
 
-        console.info("Capture - stopping: " + id)
+        if (wasActive) console.info("Capture - stopping: " + id)
 
         // a displayed output that shares a render keeps its surface: that is its page
         if (!OutputHelper.Lifecycle.sharesThroughSurface(id)) OutputHelper.Lifecycle.destroyCaptureSurface(id)
         delete output.captureOptions
         this.updateWebRtcHostState()
-        this.updateRtmpState()
+        this.updateEncoderState()
     }
 
     private static updateWebRtcHostState() {
@@ -237,8 +237,8 @@ export class CaptureLifecycle {
     // recording-only H.264 bitrate, in bits per pixel per frame
     private static readonly RECORDING_BITS_PER_PIXEL = 0.1
 
-    /** Public so a settings change (e.g. the encoder) can be applied without waiting for a capture event. */
-    static updateRtmpState() {
+    /** Syncs the shared H.264/AAC encoder (used by RTMP streaming and local output recording). */
+    static updateEncoderState() {
         const allOutputs = OutputHelper.getAllOutputs()
         allOutputs.forEach((o) => {
             if (!o.id) return
@@ -249,23 +249,24 @@ export class CaptureLifecycle {
             const recording = OutputRecording.destination(o.id)
             if (recording) destinations.push(recording)
             if (!destinations.length) {
-                RtmpStreamer.stop(o.id)
+                EncoderBridge.stop(o.id)
                 return
             }
 
             // getBounds() is the DPI-corrected render size (halved on HiDPI for capture-only outputs),
-            // so broadcast at the configured resolution instead
-            const bounds = o.intendedBounds || o.window?.getBounds() || { width: 1920, height: 1080 }
+            // so broadcast at the configured resolution instead; H.264 / yuv420p / nv12 require even dimensions
+            const rawBounds = o.intendedBounds || o.window?.getBounds() || { width: 1920, height: 1080 }
+            const bounds = { width: Math.max(2, rawBounds.width & ~1), height: Math.max(2, rawBounds.height & ~1) }
             const recordFps = o.captureOptions?.framerates?.recorder || CaptureHelper.defaultFramerates().recorder
             const fps = streaming && o.rtmpData!.fps ? Number(o.rtmpData!.fps) : streaming ? 30 : recordFps
             // a recording alone gets a bitrate from its pixel rate
             const bitrate = streaming && o.rtmpData!.bitrate ? Number(o.rtmpData!.bitrate) : streaming ? 4000 : Math.round((bounds.width * bounds.height * fps * this.RECORDING_BITS_PER_PIXEL) / 1000)
             if (o.captureOptions?.framerates) o.captureOptions.framerates.rtmp = fps
 
-            const starting = !RtmpStreamer.isRunning(o.id)
+            const starting = !EncoderBridge.isRunning(o.id)
             // destination changes only touch relays; the encode keeps running
             // an encoder starting on a still page needs one repaint
-            void RtmpStreamer.update(o.id, { width: bounds.width, height: bounds.height, fps, bitrate, rateControl: o.rtmpData?.rateControl, enableAudio: isAudioEnabled(), encoder: getRtmpEncoderSetting(o.id) }, destinations).then(() => {
+            void EncoderBridge.update(o.id, { width: bounds.width, height: bounds.height, fps, bitrate, rateControl: o.rtmpData?.rateControl, enableAudio: isAudioEnabled(), encoder: getRtmpEncoderSetting(o.id) }, destinations).then(() => {
                 if (starting) OutputHelper.Lifecycle.requestRepaint(o.id)
             })
         })

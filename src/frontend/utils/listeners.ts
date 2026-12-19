@@ -2,6 +2,7 @@ import { get } from "svelte/store"
 import { OUTPUT, REMOTE, STAGE } from "../../types/Channels"
 import { AudioPlayer } from "../audio/audioPlayer"
 import { midiInListen } from "../components/actions/midi"
+import { hidInListen } from "../components/actions/hid"
 import { getAllActiveOutputIds, getAllNormalOutputs, updateSyncedOutputs } from "../components/helpers/output"
 import { loadShows } from "../components/helpers/setShow"
 import { getShowCacheId, syncCachedShows, updateCachedShow, updateCachedShows, updateShowsList } from "../components/helpers/show"
@@ -48,6 +49,7 @@ import {
     scriptures,
     shows,
     showsCache,
+    sortedShowsList,
     slideTimelineSpeedMultiplier,
     special,
     stageShows,
@@ -72,7 +74,7 @@ import { arrayToObject, eachConnection, filterObjectArray, sendData, timedout } 
 
 export function storeSubscriber() {
     shows.subscribe(async (data) => {
-        if (await hasNewerUpdate("LISTENER_SHOWS", 800)) return
+        if (get(sortedShowsList).length && (await hasNewerUpdate("LISTENER_SHOWS", 800))) return
 
         // sendData(REMOTE, { channel: "SHOWS", data })
 
@@ -405,6 +407,7 @@ export function storeSubscriber() {
 
     actions.subscribe((data) => {
         midiInListen()
+        hidInListen()
 
         // REMOTE
         send(REMOTE, ["ACTIONS"], data)

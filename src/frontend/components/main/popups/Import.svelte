@@ -2,7 +2,7 @@
     import { Main } from "../../../../types/IPC/Main"
     import { importFromClipboard } from "../../../converters/importHelpers"
     import { sendMain } from "../../../IPC/main"
-    import { activePopup, alertMessage, os, popupData, providerConnections } from "../../../stores"
+    import { activePopup, alertMessage, contentProviderData, os, popupData, providerConnections } from "../../../stores"
     import { translateText } from "../../../utils/language"
     import { presentationExtensions } from "../../../values/extensions"
     import Icon from "../../helpers/Icon.svelte"
@@ -53,7 +53,7 @@
         { name: "Songbeamer", extensions: ["sng"], id: "songbeamer" },
         { name: "Easyslides", extensions: ["xml"], id: "easyslides" },
         { name: "VerseVIEW", extensions: ["xml"], id: "verseview" },
-        { name: "ChurchTools", extensions: [], id: "churchtools", logo: "svg", tutorial: "Connect to ChurchTools via OAuth 2.0 to import agendas, songs, and media directly from your ChurchTools account." }
+        { name: "ChurchTools", extensions: [], id: "churchtools", tutorial: translateText("churchtools.import_tutorial") }
     ]
 
     const media_formats = [
@@ -70,7 +70,7 @@
     ]
 
     function pptText() {
-        sendMain(Main.IMPORT, { channel: "powerpoint", format: { name: "PowerPoint", extensions: ["ppt", "pptx"] } })
+        sendMain(Main.IMPORT, { channel: "powerpoint", format: { name: "PowerPoint", extensions: ["ppt", "pptx", "pptm"] } })
         activePopup.set(null)
     }
     function convertToPdf() {
@@ -306,15 +306,20 @@
         {#each text_formats as format}
             <MaterialButton
                 variant="outlined"
-                disabled={format.id === "churchtools" && !$providerConnections.churchtools}
-                style="justify-content: start;width: calc((100% / 3) - (5px * 2 / 3));min-height: 50px;font-weight: normal;border: 1px solid var(--primary-lighter);{format.id === 'churchtools' && !$providerConnections.churchtools ? 'opacity: 0.45;filter: grayscale(1);' : ''}"
+                style="justify-content: start;width: calc((100% / 3) - (5px * 2 / 3));min-height: 50px;font-weight: normal;border: 1px solid var(--primary-lighter);"
                 on:click={() => {
-                    if (format.id === "churchtools" && !$providerConnections.churchtools) {
-                        alertMessage.set(translateText("churchtools.connect_first"))
-                        activePopup.set("alert")
-                        return
-                    }
                     if (format.id === "churchtools") {
+                        if (!$providerConnections.churchtools) {
+                            // Without a saved address there is nothing to connect to yet.
+                            if (!$contentProviderData.churchtools?.baseUrl) {
+                                activePopup.set("churchtools_connect")
+                                return
+                            }
+                            providerConnections.update((c) => {
+                                c.churchtools = true
+                                return c
+                            })
+                        }
                         // Open ChurchTools event selection popup
                         activePopup.set("churchtools_import_preview")
                         return

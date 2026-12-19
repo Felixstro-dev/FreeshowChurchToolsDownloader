@@ -11,7 +11,7 @@
     export let preview = false
     export let mirror = false
 
-    let data: { type: "youtube" | "vimeo"; id: string; name?: string } | null = null
+    let data: { type: "youtube" | "vimeo"; id: string; name?: string; startAt?: number; sourceUrl?: string } | null = null
     $: if (!$playerVideos[id]) getProjectData()
     function getProjectData() {
         const showMedia = _show($activeShow?.id || "").get("media")?.[id]
@@ -25,26 +25,47 @@
     export let videoData = { muted: true, paused: false, loop: false, duration: 0 }
     export let videoTime = 0
 
+    let lastVideoKey = ""
+    $: if (video) {
+        const playerData = video as typeof video & { startAt?: number }
+        const startAt = Math.max(0, Math.floor(Number(playerData.startAt) || 0))
+        const videoKey = `${video.type}:${video.id}:${startAt}`
+        if (videoKey !== lastVideoKey) {
+            lastVideoKey = videoKey
+            videoTime = startAt
+        }
+    }
+
     // TODO: looping player videos does not work!
 
     let actualVideoTime = 0
+    let lastLive: { time: number; at: number } | null = null
 
     let unsubscribe: (() => void) | null = null
     $: if (id && outputId) {
         unsubscribe?.()
         actualVideoTime = 0
+        lastLive = null
         unsubscribe = videoSync(id, outputId, (data) => {
             if (!video) return
 
-            // update video time if significant difference
-            const seekOffset = data.paused ? 0.5 : 2
-            if (data.currentTime !== undefined && Math.abs(actualVideoTime - data.currentTime) > seekOffset) {
-                videoTime = data.currentTime
+            if (data.currentTime !== undefined) {
+                if (data.isLive) {
+                    const now = performance.now()
+                    if (lastLive) {
+                        const expected = lastLive.time + (data.paused ? 0 : (now - lastLive.at) / 1000)
+                        if (Math.abs(data.currentTime - expected) > 1.5) videoTime = data.currentTime
+                    }
+                    lastLive = { time: data.currentTime, at: now }
+                } else if (Math.abs(actualVideoTime - data.currentTime) > (data.paused ? 0.5 : 2)) {
+                    // update video time if significant difference
+                    videoTime = data.currentTime
+                }
             }
 
-            videoData.loop = data.loop
-            videoData.paused = data.paused
-            videoData.muted = data.muted
+            if (videoData.loop !== data.loop) videoData.loop = data.loop
+            if (videoData.paused !== data.paused) videoData.paused = data.paused
+            if (videoData.muted !== data.muted) videoData.muted = data.muted
         })
     }
 

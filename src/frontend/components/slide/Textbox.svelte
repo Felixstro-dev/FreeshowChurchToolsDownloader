@@ -326,6 +326,7 @@
 
             hideUntilAutosized = willHide
         } else if (!isStage) {
+            autosizeRunId++
             if (debounceTimer) {
                 clearTimeout(debounceTimer)
                 debounceTimer = null
@@ -365,15 +366,15 @@
         }
     }
     $: isDynamicText = (stageItem ? getItemText(stageItem) : getItemText(item)).includes("{")
-    $: if (itemElem && loaded && $variables && isDynamicText) {
+    $: if (itemElem && loaded && $variables && isDynamicText && (!textTransition || textTransition.show)) {
         debouncedCalculateAutosize(50)
     }
 
     // recalculate auto size if output template is different than show template
     $: currentShowTemplateId = $showsCache[ref.showId || ""]?.settings?.template || ""
     $: outputSlide = getFirstActiveOutput($outputs)?.out?.slide
-    $: if (item?.type === "slide_tracker" && outputSlide) debouncedCalculateAutosize(50) // overlay progress update
-    $: if ($currentWindow === "output" && outputStyle?.template && outputStyle.template !== currentShowTemplateId && !stageAutoSize) calculateAutosize()
+    $: if (item?.type === "slide_tracker" && outputSlide && (!textTransition || textTransition.show)) debouncedCalculateAutosize(50) // overlay progress update
+    $: if ($currentWindow === "output" && outputStyle?.template && outputStyle.template !== currentShowTemplateId && !stageAutoSize && (!textTransition || textTransition.show)) calculateAutosize()
     // else outputTemplateAutoSize = false
 
     let customTypeRatio = 1
@@ -405,11 +406,15 @@
     }
     $: customTypeRatio = deriveCustomTypeRatio()
 
+    let autosizeRunId = 0
     async function calculateAutosize() {
         if (item.type === "media" || item.type === "camera" || item.type === "icon") return
         if (isStage && !stageAutoSize) {
             return
         }
+        if (textTransition && !textTransition.show) return
+
+        const runId = ++autosizeRunId
 
         if (isTextboxItem && !getItemText(isStage ? stageItem : item).length && !isStage) {
             fontSize = 0
@@ -434,8 +439,8 @@
         const cachedResult = cacheKey ? readAutoSizeCache(cacheKey) : undefined
 
         // trust "autoFontSize" if it exists and there are no template or output style overrides
-        const hasOutputTemplateOverride = (outputStyle?.template && outputStyle.template !== currentShowTemplateId) || (isScriptureContext && !!styleScriptureTemplateId)
-        const hasOutputOverride = Number(outputStyle?.lines || 0) || hasOutputTemplateOverride || styleTemplateUsed
+        const hasTemplateOverride = (outputStyle?.template && outputStyle.template !== currentShowTemplateId) || (isScriptureContext && !!styleScriptureTemplateId) || !!slideData?.settings?.template || (resolvedTemplateId && resolvedTemplateId !== currentShowTemplateId)
+        const hasOutputOverride = Number(outputStyle?.lines || 0) || hasTemplateOverride || styleTemplateUsed
         if ((item.type || "text") === "text" && !isDynamic && !chords && !hasOutputOverride && item?.autoFontSize && !isStage) {
             fontSize = item.autoFontSize
             markAutoSizeReady()
@@ -455,6 +460,7 @@
 
         // Wait for DOM to update with new template styles before measuring
         await tick()
+        if (runId !== autosizeRunId || (textTransition && !textTransition.show)) return
 
         // Wait for CSS styles to fully cascade and layout to stabilize before measuring (only needed for output window)
         const isOutputContext = ratio < 0.5 && !preview && !isStage
@@ -471,7 +477,7 @@
                 await wait(waitTime)
                 totalWait += waitTime
 
-                if (!itemElem) return
+                if (runId !== autosizeRunId || !itemElem || (textTransition && !textTransition.show)) return
 
                 const newWidth = itemElem.clientWidth
                 const newHeight = itemElem.clientHeight
@@ -491,7 +497,10 @@
 
         if (isStage) {
             // wait for text content to populate if dynamic value
-            if (isDynamic) await wait(10)
+            if (isDynamic) {
+                await wait(10)
+                if (runId !== autosizeRunId) return
+            }
             if (stageItem?.type !== "text") textFit = stageItem?.textFit || "growToFit"
             else textFit = stageItem?.textFit || "shrinkToFit"
 
@@ -595,12 +604,18 @@
         // Extract key dimensional properties from style to ensure cache invalidation
         const activeStyle = (isStage && stageItem?.style ? stageItem.style : item?.style) || ""
         const styles = activeStyle ? getStyles(activeStyle) : {}
+        const lineGap = (item?.specialStyle?.lineGap ?? stageItem?.specialStyle?.lineGap) || 0
         const boxDimensions: any = {
             width: styles.width,
             height: styles.height,
             left: styles.left,
             top: styles.top,
-            fontSize: styles["font-size"]
+            fontSize: styles["font-size"],
+            lineHeight: styles["line-height"],
+            lineGap,
+            textTransform: styles["text-transform"],
+            letterSpacing: styles["letter-spacing"],
+            wordSpacing: styles["word-spacing"]
         }
 
         // Fix for thumbnails getting stuck with wrong cache when dimensions change via CSS classes
@@ -620,7 +635,10 @@
             }
         }
 
+        const text = getItemText(isStage ? stageItem : item).replace(/\s+/g, " ").trim()
+
         return JSON.stringify({
+            text,
             lines: item?.lines || null,
             style: activeStyle,
             boxDimensions, // Add explicit dimensions for better cache invalidation
@@ -669,8 +687,8 @@
     }
 
     function setItemAutoFontSize(fontSize) {
-        const hasOutputTemplateOverride = (outputStyle?.template && outputStyle.template !== currentShowTemplateId) || (isScriptureContext && !!styleScriptureTemplateId)
-        if (isStage || itemIndex < 0 || $currentWindow || ref.showId === "temp" || styleTemplateUsed || hasOutputTemplateOverride) return
+        const hasTemplateOverride = (outputStyle?.template && outputStyle.template !== currentShowTemplateId) || (isScriptureContext && !!styleScriptureTemplateId) || !!slideData?.settings?.template || (resolvedTemplateId && resolvedTemplateId !== currentShowTemplateId)
+        if (isStage || itemIndex < 0 || $currentWindow || ref.showId === "temp" || styleTemplateUsed || hasTemplateOverride) return
 
         const canPersistToItem = (storeItem: any) => {
             const storeTextFit = getItemTextFit(storeItem)
@@ -748,10 +766,17 @@
 
     let updateTrigger = 0
     const cssIntervalTime = preview || isTemplatePreview ? 3000 : 1000
-    let cssInterval = setInterval(() => updateTrigger++, cssIntervalTime)
+    let cssInterval: NodeJS.Timeout | null = null
+
+    $: hasCssVar = !!(item?.style?.includes("var(--") || item?.lines?.some((l) => l.text?.some((t) => t.style?.includes("var(--"))))
+    $: if (hasCssVar && !cssInterval) cssInterval = setInterval(() => updateTrigger++, cssIntervalTime)
+    $: if (!hasCssVar && cssInterval) {
+        clearInterval(cssInterval)
+        cssInterval = null
+    }
 
     // give CSS access to certain dynamic values
-    $: cssVariables = createCSSVariables($variables, $outputs, isStage ? "stage" : "default", updateTrigger)
+    $: cssVariables = hasCssVar ? createCSSVariables($variables, $outputs, isStage ? "stage" : "default", updateTrigger) : ""
 
     // initialize default filter values to get the transition working (should use animation)
     // https://stackoverflow.com/questions/68632554/css-backdrop-filter-does-not-work-with-transition
@@ -973,5 +998,16 @@
         position: relative;
         width: 100%;
         height: 100%;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: minmax(0, 1fr);
+    }
+    .textTransitionContainer > :global(.transitioner) {
+        position: relative;
+        grid-area: 1 / 1;
+        width: 100%;
+        height: 100%;
+        min-width: 0;
+        min-height: 0;
     }
 </style>

@@ -10,7 +10,7 @@ import { cameraManager } from "../media/cameraManager"
 import { activePopup, activeProfile, alertMessage, cachePath, cloudSyncData, contentProviderData, currentWindow, dataPath, deviceId, driveKeys, isDev, isOptimizedMode, loaded, loadedState, os, outputs, profiles, providerConnections, shows, special, version, windowState } from "../stores"
 import { startTracking } from "./analytics"
 import { setupCloudSync } from "./cloudSync"
-import { wait, waitUntilValueIsDefined } from "./common"
+import { wait, waitForStore, waitUntilValueIsDefined } from "./common"
 import { getDefaultElements } from "./createData"
 import { setLanguage } from "./language"
 import { storeSubscriber } from "./listeners"
@@ -19,6 +19,9 @@ import { receiveOUTPUTasOUTPUT, remoteListen, setupMainReceivers } from "./recei
 import { renderSignatureHook } from "./renderSignature"
 import { destroy, receive, send, setBeforeOutputSend } from "./request"
 import { save, unsavedUpdater } from "./save"
+import { initImeGuards } from "./shortcuts"
+import { normalizeChurchToolsToken, normalizeChurchToolsUrl } from "../../shared/churchtoolsUrl"
+import { queueChurchToolsSync } from "./churchtoolsSync"
 
 let initialized = false
 let startupProfile = ""
@@ -62,12 +65,11 @@ export async function startup() {
 async function startupMain() {
     setLanguage("", true)
     setupMainReceivers()
+    initImeGuards()
     getMainData()
-
-    await wait(50)
     getStoredData()
 
-    await waitUntilValueIsDefined(() => get(loaded), 50, 8000)
+    await waitForStore(loaded, (v) => !!v, 8000)
 
     if (startupProfile) openProfileByName(startupProfile)
     else autoOpenLastUsedProfile()
@@ -159,16 +161,64 @@ export async function contentProviderSync(startup = false, remainingOnly = false
 
     // on startup, wait until data is loaded
     if (!Object.keys(get(shows)).length) {
-        await waitUntilValueIsDefined(() => get(loadedState).includes("synced_settings"), 200, 8000) // same await in getStoredData
-        await waitUntilValueIsDefined(() => Object.keys(get(shows)).length, 50, 2000)
+        await waitForStore(loadedState, (s) => s.includes("synced_settings"), 8000) // same await in getStoredData
+        await waitForStore(shows, (s) => Object.keys(s).length > 0, 2000)
     }
 
     const providers = [
-        { providerId: "planningcenter" as ContentProviderId, scope: "services", data: { syncFolderIds: get(contentProviderData).planningcenter?.syncFolderIds || [] }, autoSync: get(contentProviderData).planningcenter?.autoSync !== false },
+        { providerId: "planningcenter" as ContentProviderId, scope: "services", data: { syncFolderIds: get(contentProviderData).planningcenter?.syncFolderIds || [], songOrigin: get(contentProviderData).planningcenter?.songOrigin || "" }, autoSync: get(contentProviderData).planningcenter?.autoSync !== false },
         { providerId: "churchApps" as ContentProviderId, scope: "plans", data: { shows: get(shows), categories: get(contentProviderData).churchApps?.syncCategories || [] } },
         { providerId: "amazinglife" as ContentProviderId, scope: "openid profile email" },
         { providerId: "onstage" as ContentProviderId, scope: "presenter", data: get(contentProviderData).onstage || {}, autoSync: get(contentProviderData).onstage?.autoSync !== false }
     ]
+
+    // ChurchTools: auto-connect on startup if credentials are saved.
+    // Local songs folder is only passed if autoImport is explicitly enabled.
+    const ctConfig = get(contentProviderData).churchtools || {}
+    const normalizedChurchToolsUrl = normalizeChurchToolsUrl(ctConfig.baseUrl || "")
+    const normalizedChurchToolsPat = normalizeChurchToolsToken(ctConfig.pat || "")
+    if (normalizedChurchToolsUrl.ok && ctConfig.baseUrl !== normalizedChurchToolsUrl.url) {
+        contentProviderData.update((data) => {
+            if (!data.churchtools) data.churchtools = {}
+            data.churchtools.baseUrl = normalizedChurchToolsUrl.url
+            return data
+        })
+    }
+    if (normalizedChurchToolsUrl.ok) ctConfig.baseUrl = normalizedChurchToolsUrl.url
+    // The token may only exist encrypted in the main process after a restart.
+    const churchToolsStatus = ctConfig.baseUrl ? await requestMain(Main.CHURCHTOOLS_GET_STATUS).catch(() => null) : null
+    const hasChurchToolsCredentials = !!(normalizedChurchToolsPat || churchToolsStatus?.hasStoredPat)
+    if (churchToolsStatus?.hasStoredPat && ctConfig.pat) {
+        // The main process already owns the token: drop the plaintext renderer copy.
+        contentProviderData.update((data) => {
+            if (data.churchtools) delete data.churchtools.pat
+            return data
+        })
+        delete ctConfig.pat
+    }
+    const churchtoolsAutoSync = ctConfig.autoSync ?? ctConfig.autoImport !== false
+    if (ctConfig.baseUrl && hasChurchToolsCredentials) {
+        providers.push({
+            providerId: "churchtools" as ContentProviderId,
+            scope: "events",
+            data: { config: { ...ctConfig, pat: normalizedChurchToolsPat || undefined }, syncFolderIds: [], localSongsFolder: ctConfig.autoImport ? ctConfig.localSongsFolder || "" : "", credentialsInMain: !normalizedChurchToolsPat },
+            autoSync: churchtoolsAutoSync
+        })
+    }
+
+    // ChurchTools: sync upcoming events to the official calendar on startup.
+    // The sync is queued behind any provider load and skipped when a manual
+    // calendar sync already ran recently, so the two can never run in parallel.
+    if (ctConfig.baseUrl && hasChurchToolsCredentials && churchtoolsAutoSync) {
+        setTimeout(() => {
+            import("../components/drawer/calendar/churchtoolsCalendar")
+                .then(({ syncChurchToolsToCalendar, getLastChurchToolsCalendarSyncAt }) => {
+                    if (Date.now() - getLastChurchToolsCalendarSyncAt() < 10000) return
+                    return syncChurchToolsToCalendar()
+                })
+                .catch((err) => console.warn("ChurchTools calendar sync failed:", err))
+        }, 1000)
+    }
 
     providers.forEach(({ providerId, scope, data, autoSync }) => {
         if (startup && autoSync === false) return
@@ -180,7 +230,16 @@ export async function contentProviderSync(startup = false, remainingOnly = false
         lastProviderSyncs[providerId] = now
 
         const cloudOnly = providerId === "churchApps" && get(special).churchAppsCloudOnly
-        sendMain(Main.PROVIDER_STARTUP_LOAD, { providerId, scope, data, cloudOnly })
+        const payload = { providerId, scope, data, cloudOnly }
+        if (providerId === "churchtools") {
+            // ChurchTools provider loads, calendar syncs and manual syncs share one
+            // queue; waiting for the acknowledgement keeps them strictly sequential.
+            // Generous timeout: a slow ChurchTools instance must not make the queue
+            // hand over to the calendar sync while the provider is still connecting.
+            void queueChurchToolsSync(() => requestMain(Main.PROVIDER_STARTUP_LOAD, payload, undefined, 120000)).catch((error) => console.warn("ChurchTools provider sync failed:", error))
+            return
+        }
+        sendMain(Main.PROVIDER_STARTUP_LOAD, payload)
     })
 
     setTimeout(() => {
@@ -220,15 +279,19 @@ function getMainData() {
 }
 
 async function getStoredData() {
-    sendMainMultiple([Main.SYNCED_SETTINGS, Main.STAGE, Main.PROJECTS, Main.OVERLAYS, Main.TEMPLATES, Main.EVENTS, Main.MEDIA, Main.THEMES, Main.DRIVE_API_KEY, Main.HISTORY, Main.CACHE, Main.USAGE])
+    sendMainMultiple([Main.SYNCED_SETTINGS, Main.THEMES, Main.PROJECTS, Main.STAGE, Main.OVERLAYS, Main.TEMPLATES, Main.EVENTS])
 
-    await waitUntilValueIsDefined(() => get(loadedState).includes("synced_settings"), 200, 8000)
+    await waitForStore(loadedState, (s) => s.includes("synced_settings"), 8000)
     sendMain(Main.SETTINGS)
 
     // LOAD SHOWS FROM FOLDER
     sendMain(Main.SHOWS)
 
     getDefaultElements()
+
+    // load these (larger cache) stores after the main window is already visible
+    await waitForStore(loaded, (v) => !!v, 8000)
+    sendMainMultiple([Main.MEDIA, Main.HISTORY, Main.CACHE, Main.USAGE, Main.DRIVE_API_KEY])
 }
 
 async function startupOutput() {

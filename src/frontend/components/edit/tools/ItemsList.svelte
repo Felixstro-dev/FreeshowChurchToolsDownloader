@@ -20,7 +20,7 @@
     const getIdentifier = {
         text: (item: Item) => {
             let text = getItemText(item)
-            return text.slice(0, 10)
+            return text.slice(0, 50)
         },
         media: (item: Item) => {
             let path = item.src
@@ -74,7 +74,7 @@
                     <MaterialButton
                         id="#{index}"
                         variant="outlined"
-                        class="item_button"
+                        class="item_button{!$activeEdit.type || $activeEdit.type === 'show' ? ' context #arrange_item' : ''}"
                         style="width: 100%;justify-content: space-between;padding: 6px 8px;cursor: grab;"
                         isActive={$activeEdit.items.includes(index)}
                         tab

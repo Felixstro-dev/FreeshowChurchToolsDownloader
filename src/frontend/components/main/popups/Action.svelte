@@ -5,10 +5,12 @@
     import { translateText } from "../../../utils/language"
     import { imageExtensions } from "../../../values/extensions"
     import CreateAction from "../../actions/CreateAction.svelte"
+    import HidValues from "../../actions/HidValues.svelte"
     import MidiValues from "../../actions/MidiValues.svelte"
     import { actionData } from "../../actions/actionData"
     import type { API_midi } from "../../actions/api"
     import { customActionActivations } from "../../actions/customActivation"
+    import { hidInListen } from "../../actions/hid"
     import { convertOldMidiToNewAction, defaultMidiActionChannels, midiInListen } from "../../actions/midi"
     import DragItemWrapper from "../../helpers/DragItemWrapper.svelte"
     import Icon from "../../helpers/Icon.svelte"
@@ -65,8 +67,15 @@
         loaded = true
     }
 
-    // saveSlide(true)
-    onDestroy(removeEmptyAction)
+    onDestroy(() => {
+        if (saveTimeout) {
+            clearTimeout(saveTimeout)
+            saveTimeout = null
+            stopUpdate = false
+            saveAction()
+        }
+        removeEmptyAction()
+    })
     function removeEmptyAction(actionId = "") {
         let ref = getLayoutRef()
         let indexes = $popupData.index !== undefined ? [$popupData.index] : $popupData.indexes
@@ -143,6 +152,7 @@
         }
 
         action[key] = value
+        action = action
     }
     function updateAction(key: string, value: string) {
         if (!value) {
@@ -196,7 +206,10 @@
         // remove action id
         if (actionId === "remove") {
             if (index === undefined) return
+            const removedId = action.triggers[index]
             action.triggers.splice(index, 1)
+            // remove any Conditions
+            if (removedId && action.conditions?.[removedId]) delete action.conditions[removedId]
             action = action
             return
         }
@@ -205,8 +218,18 @@
         // can't set if it exists already
         if (!canAddMultiple && action.triggers.find((id) => id === actionId)) return
 
-        if (index > -1) action.triggers[index] = actionId
-        else action.triggers.push(actionId)
+        if (index > -1) {
+            // remove any Conditions
+            const oldId = action.triggers[index]
+            if (oldId && oldId !== actionId && action.conditions?.[oldId]) {
+                action.conditions[actionId] = action.conditions[oldId]
+                delete action.conditions[oldId]
+            }
+
+            action.triggers[index] = actionId
+        } else {
+            action.triggers.push(actionId)
+        }
 
         // set all MIDI values
         if (action.midiEnabled && action.midi?.defaultValues && defaultMidiActionChannels[actionId]) {
@@ -290,6 +313,7 @@
             })
 
             midiInListen()
+            hidInListen()
         } else if ($activeShow) {
             // WIP move this from show to action
             let showMidi = _show().get("midi") || {}
@@ -389,6 +413,23 @@
 
     $: showMore = action.keypressActivate || customActivation || $actionMoreOptionsUsed
     let showCommonActivate = false
+
+    function openConditions(actionId: string) {
+        saveAction()
+        popupData.set({ id, actionId, mode: "action", revert: "action" })
+        activePopup.set("conditions")
+    }
+
+    function duplicateAction(actionId: string, index: number) {
+        const baseId = actionId.split(":")[0]
+        const newActionId = `${baseId}:${uid(5)}`
+
+        action.triggers.splice(index + 1, 0, newActionId)
+        if (action.actionValues?.[actionId]) action.actionValues[newActionId] = clone(action.actionValues[actionId])
+        if (action.conditions?.[actionId]) action.conditions[newActionId] = clone(action.conditions[actionId])
+        if (action.customData?.[actionId]) action.customData[newActionId] = clone(action.customData[actionId])
+        action = action
+    }
 
     $: hasNoName = !action.name
 </script>
@@ -511,6 +552,8 @@
                         <MaterialDropdown label={specificActivations[customActivation]?.name} options={getSpecificActivation(customActivation)} value={specificActivation} on:change={(e) => updateValue("specificActivation", `${customActivation}__${e.detail}`)} />
                     {:else if customActivation === "midi_signal_received"}
                         <MidiValues value={clone(action.midi || actionMidi)} firstActionId={action.triggers?.[0]} on:change={(e) => updateValue("midi", e)} simple />
+                    {:else if customActivation === "hid_input"}
+                        <HidValues value={clone(action.hid || {})} on:change={(e) => updateValue("hid", e)} simple />
                     {/if}
                 </div>
             </InputRow>
@@ -534,7 +577,7 @@
                     {@const isPlaceholder = isPlaceholderActive && $draggedIndices.some((dIdx) => actionId === action.triggers[dIdx])}
 
                     <DragItemWrapper index={i} controller={dragReorder} {isPlaceholder} handleOnly>
-                        <CreateAction mainId={id} {actionId} existingActions={action.triggers} actionValue={action.actionValues?.[actionId]} actionNameIndex={i + 1} on:change={(e) => changeAction(e, i)} on:choose={() => (actionSelector = { id: actionId, index: i })} {mode} choosePopup isDragging={$draggedIndices.length > 0} />
+                        <CreateAction mainId={id} {actionId} existingActions={action.triggers} actionValue={action.actionValues?.[actionId]} actionCondition={action.conditions?.[actionId]} actionNameIndex={i + 1} on:change={(e) => changeAction(e, i)} on:choose={() => (actionSelector = { id: actionId, index: i })} on:conditions={() => openConditions(actionId)} on:duplicate={() => duplicateAction(actionId, i)} {mode} choosePopup isDragging={$draggedIndices.length > 0} />
                     </DragItemWrapper>
                 {/each}
                 {#if !action.triggers?.length || addTrigger}
