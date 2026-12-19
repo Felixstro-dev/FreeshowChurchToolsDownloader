@@ -5,3 +5,10 @@ win:
 
 mac:
     identity: null
+    hardenedRuntime: false
+    gatekeeperAssess: false
+    notarize: false
+    entitlements: null
+    entitlementsInherit: null
+
+afterSign: null
